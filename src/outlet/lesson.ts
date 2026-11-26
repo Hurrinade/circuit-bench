@@ -1,29 +1,37 @@
+import { Vector3 } from 'three'
+import type { TerminalSpec, WiringLesson } from '../bench/wiring'
+
 // Legrand Mosaic 077213 (white). Sources: terminal drawing
 // https://assets.legrand.com/general/legrand-exp/np-ft-gt/f00754en-05.pdf and STEP model
 // https://assets.legrand.com/pim/AUTRE/3D_LG-077213.stp
 
-export const conductors = [
-  { id: 'L', name: 'Line', color: '#78452b', marker: 'bg-wire-line', looseX: -1.78, looseY: -1.51 },
-  { id: 'PE', name: 'Protective earth', color: '#457b44', marker: 'bg-wire-earth', looseX: -0.22, looseY: -1.94 },
-  { id: 'N', name: 'Neutral', color: '#1769b7', marker: 'bg-wire-neutral', looseX: 1.59, looseY: -1.59 },
-] as const
+type Terminal = 'L' | 'PE' | 'N'
 
-export type Conductor = (typeof conductors)[number]
-export type Terminal = Conductor['id']
-export type Entry = 0 | 1
-export type TerminalEntry = { terminal: Terminal; entry: Entry }
-export type Connections = Partial<Record<Terminal, TerminalEntry & { clamped: boolean }>>
-
-export function getConnectionResult(connections: Connections) {
-  const mismatch = conductors.find(({ id }) => connections[id] !== undefined && connections[id].terminal !== id)
-  if (mismatch) return { passed: false, message: `${mismatch.name} is connected to the wrong terminal in this exercise.` }
-
-  const missing = conductors.filter(({ id }) => connections[id] === undefined)
-  if (missing.length > 0) return { passed: false, message: `Connect the remaining ${missing.length === 1 ? 'wire' : 'wires'} before running the test.` }
-
-  if (conductors.some(({ id }) => !connections[id]?.clamped)) {
-    return { passed: false, message: 'Close each screw clamp before running the test.' }
+/** Screw terminal whose entries sit side by side; marking below, screw above. */
+function screwTerminal(label: string, first: Vector3, second: Vector3): TerminalSpec {
+  const center = first.clone().lerp(second, 0.5)
+  return {
+    label,
+    entries: [first, second],
+    labelAt: new Vector3(center.x, center.y - 0.32, center.z + 0.23),
+    clampAt: new Vector3(center.x, center.y + 0.34, 1.11),
   }
+}
 
-  return { passed: true, message: 'Connections match. The virtual tester is on.' }
+export const outletLesson: WiringLesson<Terminal, Terminal> = {
+  conductors: [
+    { id: 'L', name: 'Line', color: '#78452b', looseX: -1.78, looseY: -1.51, terminals: ['L'] },
+    { id: 'PE', name: 'Protective earth', color: '#457b44', stripe: '#c7c049', looseX: -0.22, looseY: -1.94, terminals: ['PE'] },
+    { id: 'N', name: 'Neutral', color: '#1769b7', looseX: 1.59, looseY: -1.59, terminals: ['N'] },
+  ],
+  // Entry centers referenced to the mounted STEP geometry, looking at the back.
+  terminals: {
+    L: screwTerminal('L', new Vector3(-0.73, -0.16, 0.62), new Vector3(-0.47, -0.19, 0.62)),
+    PE: screwTerminal('⏚', new Vector3(-0.123, -0.19, 0.54), new Vector3(0.123, -0.19, 0.54)),
+    N: screwTerminal('N', new Vector3(0.47, -0.19, 0.62), new Vector3(0.73, -0.16, 0.62)),
+  },
+  // The entries face down and back, toward the cable.
+  entryRotation: [Math.PI * 0.39, 0, 0],
+  clamp: 'screw',
+  success: 'Connections match. The virtual tester is on.',
 }

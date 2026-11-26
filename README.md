@@ -1,6 +1,9 @@
 # Circuit Bench
 
-Interactive 3D lessons for wiring household electrics. First lesson: connecting a Schuko (Type F) outlet, using white Legrand Mosaic 077213 geometry from the manufacturer CAD.
+Interactive 3D lessons for wiring household electrics, using white Legrand Mosaic geometry from the manufacturer CAD. Pick a lesson from the title:
+
+- Connect a Schuko (Type F) outlet: Mosaic 077213
+- Wire a light switch: Mosaic Easy-Led 077011L, lighting a virtual lamp
 
 ## Run
 

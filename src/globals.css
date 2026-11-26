@@ -1,0 +1,32 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SFMono-Regular", Consolas, monospace;
+  --color-background: #101215;
+  --color-foreground: #f3f4f5;
+  --color-surface: #15181d;
+  --color-raised: #1c2027;
+  --color-viewport: #171b22;
+  --color-muted: #a7afbc;
+  --color-border: #303641;
+  --color-accent: #a9dcff;
+  --color-accent-foreground: #111925;
+  --color-success: #9ce3bb;
+  --color-warning: #f2bb87;
+  --color-wire-line: #c68159;
+  --color-wire-earth: #cad765;
+  --color-wire-neutral: #60b6fa;
+}
+
+:root {
+  color-scheme: dark;
+  background: var(--color-background);
+  color: var(--color-foreground);
+}
+
+@layer base {
+  body { min-width: 320px; }
+  button:not(:disabled) { cursor: pointer; }
+  a { text-underline-offset: 0.25em; }
+}

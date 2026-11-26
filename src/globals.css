@@ -17,6 +17,14 @@
   --color-wire-line: #c68159;
   --color-wire-earth: #cad765;
   --color-wire-neutral: #60b6fa;
+
+  /* One-shot fade for action feedback; ends hidden so it never repaints continuously. */
+  --animate-notice: notice-fade 4.5s ease-in forwards;
+
+  @keyframes notice-fade {
+    0%, 75% { opacity: 1; }
+    100% { opacity: 0; }
+  }
 }
 
 :root {

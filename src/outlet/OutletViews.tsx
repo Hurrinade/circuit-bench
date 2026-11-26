@@ -1,11 +1,13 @@
-import { Canvas, type ThreeEvent } from '@react-three/fiber'
-import { memo, useRef, useState, type ReactNode } from 'react'
-import { CanvasTexture, CatmullRomCurve3, Plane, Ray, SRGBColorSpace, Vector3 } from 'three'
+import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
+import { memo, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Box3, CanvasTexture, CatmullRomCurve3, MathUtils, PerspectiveCamera, Plane, Ray, Sphere, SRGBColorSpace, Vector3, type Group } from 'three'
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import { FrontOutlet, RearOutlet } from './OutletHardware'
 import { conductors, type Conductor, type Connections, type Entry, type Terminal, type TerminalEntry } from './lesson'
 
-const frontCamera = { position: [1.55, 1.2, 8.6] as [number, number, number], fov: 31 }
-const rearCamera = { position: [1.7, -5.1, 10.4] as [number, number, number], fov: 24.5 }
+// Starting view direction for each studio. Distance and pivot are fitted to the content.
+const frontHome = new Vector3(1.55, 1.2, 8.6)
+const rearHome = new Vector3(1.7, -4.75, 10.4)
 const wireDepth = 0.76
 const wirePlane = new Plane(new Vector3(0, 0, 1), -wireDepth)
 
@@ -50,15 +52,76 @@ type Drag = {
   target?: TerminalEntry
 }
 
-function Studio({ children, rear = false }: { children: ReactNode; rear?: boolean }) {
+/** Camera distance at which a sphere of this radius fits the viewport on both axes. */
+function fitDistance(camera: PerspectiveCamera, radius: number) {
+  const vertical = MathUtils.degToRad(camera.fov) / 2
+  const horizontal = Math.atan(Math.tan(vertical) * camera.aspect)
+  return radius / Math.sin(Math.min(vertical, horizontal))
+}
+
+/**
+ * Measures its children, pivots the camera around their center and keeps them fully in view
+ * at every angle. Drag empty space to orbit, scroll or pinch to zoom, double click to reset.
+ * Objects that need their own drag gesture claim the pointer in onPointerDown (see RearView);
+ * R3F's listener runs before the orbit listener.
+ */
+function Rig({ home, children }: { home: Vector3; children: ReactNode }) {
+  const content = useRef<Group>(null)
+  // Current view direction, kept across resizes so a refit does not undo the user's rotation.
+  const heading = useRef(home)
+  const camera = useThree((state) => state.camera)
+  const element = useThree((state) => state.events.connected)
+  const invalidate = useThree((state) => state.invalidate)
+  const width = useThree((state) => state.size.width)
+  const height = useThree((state) => state.size.height)
+
+  useEffect(() => {
+    const group = content.current
+    if (!group || !(element instanceof HTMLElement) || !(camera instanceof PerspectiveCamera)) return
+    group.updateWorldMatrix(true, true)
+    const { center, radius } = new Box3().setFromObject(group).getBoundingSphere(new Sphere())
+    const distance = fitDistance(camera, radius) * 1.04
+
+    const controls = new OrbitControls(camera, element)
+    controls.enablePan = false
+    controls.minDistance = distance * 0.45
+    controls.maxDistance = distance * 1.3
+    controls.minAzimuthAngle = MathUtils.degToRad(-80)
+    controls.maxAzimuthAngle = MathUtils.degToRad(80)
+    controls.minPolarAngle = MathUtils.degToRad(20)
+    controls.maxPolarAngle = MathUtils.degToRad(160)
+    controls.target.copy(center)
+
+    const look = (direction: Vector3) => {
+      camera.position.copy(center).addScaledVector(direction.clone().normalize(), distance)
+      controls.update()
+      invalidate()
+    }
+    const render = () => invalidate()
+    const reset = () => look(home)
+    look(heading.current)
+    controls.addEventListener('change', render)
+    element.addEventListener('dblclick', reset)
+    return () => {
+      heading.current = camera.position.clone().sub(center)
+      controls.removeEventListener('change', render)
+      element.removeEventListener('dblclick', reset)
+      controls.dispose()
+    }
+  }, [camera, element, invalidate, home, width, height])
+
+  return <group ref={content}>{children}</group>
+}
+
+/** Shared 3D stage for every lesson element: lighting, shadow catcher and a fitted orbit camera. */
+function Studio({ children, home }: { children: ReactNode; home: Vector3 }) {
   return (
     <Canvas
-      camera={rear ? rearCamera : frontCamera}
+      camera={{ fov: 30 }}
       dpr={[1, 1.65]}
       frameloop="demand"
       shadows
-      onCreated={({ camera }) => camera.lookAt(0, rear ? -0.35 : 0, 0)}
-      fallback={<p className="px-5 py-10 text-sm text-muted">This browser could not open the 3D view. The connection controls are available below.</p>}
+      fallback={<p className="px-5 py-10 text-sm text-muted">This browser could not open the 3D view.</p>}
     >
       <hemisphereLight args={['#f4f7ff', '#a6a295', 1.05]} />
       <directionalLight position={[-4, 5, 6]} color="#fff6df" intensity={3.0} castShadow shadow-mapSize={[1024, 1024]} shadow-normalBias={0.02} shadow-radius={3} />
@@ -68,7 +131,10 @@ function Studio({ children, rear = false }: { children: ReactNode; rear?: boolea
         <planeGeometry args={[19, 12]} />
         <shadowMaterial opacity={0.17} />
       </mesh>
-      {children}
+      {/* One boundary so the rig measures the content only after every model has loaded. */}
+      <Suspense fallback={null}>
+        <Rig home={home}>{children}</Rig>
+      </Suspense>
     </Canvas>
   )
 }
@@ -137,7 +203,6 @@ function Wire({ conductor, tip, seated }: { conductor: Conductor; tip: Vector3; 
 }
 
 type RearViewProps = {
-  finish: string
   selected: Terminal | null
   connections: Connections
   onSelect: (wire: Terminal) => void
@@ -147,13 +212,15 @@ type RearViewProps = {
 
 const Hardware = memo(RearOutlet)
 
-export function RearView({ finish, selected, connections, onSelect, onConnect, onToggleClamp }: RearViewProps) {
+export function RearView({ selected, connections, onSelect, onConnect, onToggleClamp }: RearViewProps) {
   const gesture = useRef<Drag | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
 
   function handleDown(wire: Terminal, event: ThreeEvent<PointerEvent>) {
     if (event.button !== 0 || gesture.current) return
     event.stopPropagation()
+    // Claim the pointer so dragging a wire does not also orbit the camera.
+    event.nativeEvent.stopImmediatePropagation()
 
     if (connections[wire]?.clamped) {
       onSelect(wire)
@@ -209,8 +276,8 @@ export function RearView({ finish, selected, connections, onSelect, onConnect, o
 
   return (
     <div className={drag ? 'h-full cursor-grabbing' : 'h-full cursor-grab'} aria-hidden="true">
-      <Studio rear>
-        <Hardware finish={finish} />
+      <Studio home={rearHome}>
+        <Hardware />
         <mesh>
           <tubeGeometry args={[jacket, 24, 0.225, 14, false]} />
           <meshStandardMaterial color="#282c30" roughness={0.68} />
@@ -313,11 +380,11 @@ export function RearView({ finish, selected, connections, onSelect, onConnect, o
   )
 }
 
-export function FrontView({ finish, tested }: { finish: string; tested: boolean }) {
+export function FrontView({ tested }: { tested: boolean }) {
   return (
     <div className="h-full" aria-hidden="true">
-      <Studio>
-        <FrontOutlet finish={finish} tested={tested} />
+      <Studio home={frontHome}>
+        <FrontOutlet tested={tested} />
       </Studio>
     </div>
   )

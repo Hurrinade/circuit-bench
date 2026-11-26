@@ -1,9 +1,10 @@
 import { useLoader } from '@react-three/fiber'
-import { Suspense } from 'react'
 import { Mesh, Path, Shape } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 
 const steel = '#a4a9ac'
+// Lessons only use the white Mosaic range.
+const white = '#e4e0d7'
 
 function roundedSquare(size: number, radius: number) {
   const s = size / 2
@@ -31,7 +32,7 @@ const frameExtrusion = { ...surroundExtrusion, depth: 0.055, bevelThickness: 0.0
 // Legrand Mosaic 077213, tessellated from the STEP model linked on the manufacturer's product page.
 const modelUrl = `${import.meta.env.BASE_URL}models/mosaic-077213.glb`
 
-function MosaicMechanism({ finish }: { finish: string }) {
+function MosaicMechanism() {
   const { scene } = useLoader(GLTFLoader, modelUrl)
 
   return (
@@ -39,7 +40,7 @@ function MosaicMechanism({ finish }: { finish: string }) {
       {scene.children.filter((part) => part instanceof Mesh).map((part) => (
         <mesh key={part.name} geometry={part.geometry} material={part.material} castShadow receiveShadow>
           {part.name === 'socket-face' && (
-            <meshStandardMaterial color={finish} vertexColors roughness={0.31} metalness={0.02} />
+            <meshStandardMaterial color={white} vertexColors roughness={0.31} metalness={0.02} />
           )}
         </mesh>
       ))}
@@ -47,14 +48,14 @@ function MosaicMechanism({ finish }: { finish: string }) {
   )
 }
 
-export function FrontOutlet({ finish, tested }: { finish: string; tested: boolean }) {
+export function FrontOutlet({ tested }: { tested: boolean }) {
   return (
     <group>
       <mesh position={[0, 0, -0.22]} castShadow receiveShadow>
         <extrudeGeometry args={[surround, surroundExtrusion]} />
-        <meshStandardMaterial color={finish} roughness={0.37} />
+        <meshStandardMaterial color={white} roughness={0.37} />
       </mesh>
-      <Suspense fallback={null}><MosaicMechanism finish={finish} /></Suspense>
+      <MosaicMechanism />
       {tested && <VirtualTester />}
     </group>
   )
@@ -80,19 +81,19 @@ function VirtualTester() {
   )
 }
 
-export function RearOutlet({ finish }: { finish: string }) {
+export function RearOutlet() {
   return (
     <group position={[0, 0.63, -1.04]}>
       <mesh position={[0, 0, -0.09]} castShadow receiveShadow>
         <extrudeGeometry args={[surround, surroundExtrusion]} />
-        <meshStandardMaterial color={finish} roughness={0.44} />
+        <meshStandardMaterial color={white} roughness={0.44} />
       </mesh>
       <mesh position={[0, 0, 0.08]} castShadow receiveShadow>
         <extrudeGeometry args={[mountingFrame, frameExtrusion]} />
         <meshStandardMaterial color={steel} metalness={0.45} roughness={0.46} />
       </mesh>
       <group rotation={[0, Math.PI, 0]}>
-        <Suspense fallback={null}><MosaicMechanism finish={finish} /></Suspense>
+        <MosaicMechanism />
       </group>
     </group>
   )

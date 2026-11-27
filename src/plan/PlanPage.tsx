@@ -12,7 +12,7 @@ import { loadPlan, savePlan, type Device, type Layout, type Plan } from './model
 import { PlanCanvas, type Tool } from './PlanCanvas'
 
 const hints: Record<Tool, string> = {
-  select: 'Click a device to wire it · drag empty space to pan · scroll to zoom',
+  select: 'Click a device to wire it · drag to select · middle-drag to pan · scroll to zoom',
   room: 'Drag on the grid to draw a room',
   cable: 'Drag from one device to another',
   lamp: 'Click the plan to place a lamp',

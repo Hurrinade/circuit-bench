@@ -10,17 +10,22 @@ export type Tool = 'select' | 'room' | 'cable' | PlaceableKind
 
 type Gesture =
   | { kind: 'room'; start: Point; end: Point }
-  /** `grab` is the device position minus the pointer position at the start. */
-  | { kind: 'move'; id: string; grab: Point; at: Point; startX: number; startY: number; moved: boolean }
+  /** Dragging the selection. `delta` snaps to `step` (whole cells once a room moves) and stays inside `range`; `pressed` is the device under the press. */
+  | { kind: 'move'; ids: ReadonlySet<string>; pressed: Device | undefined; start: Point; delta: Point; step: number; range: Range; startX: number; startY: number; moved: boolean }
+  /** Selection box over empty space; a press without movement selects at `start`. */
+  | { kind: 'marquee'; start: Point; end: Point; startX: number; startY: number; moved: boolean }
   | { kind: 'cable'; from: string; at: Point }
   /** Dragging a device from the dock; `at` is null while the pointer is off the plan. */
   | { kind: 'place'; device: PlaceableKind; at: Point | null; startX: number; startY: number; moved: boolean }
-  /** Dragging empty space. `cellPx` is the zoom at the start; a press without movement selects at `point`. */
-  | { kind: 'pan'; from: View; point: Point; cellPx: number; startX: number; startY: number; moved: boolean }
+  /** Middle-button drag anywhere, or a drag on empty space with the power on. `cellPx` is the zoom at the start. */
+  | { kind: 'pan'; from: View; cellPx: number; startX: number; startY: number; moved: boolean }
   /** Two fingers. `anchor` is the plan point under their midpoint at the start. */
   | { kind: 'pinch'; from: View; anchor: Point; cellPx: number; distance: number; midX: number; midY: number }
 
-type Selection = { kind: 'room' | 'cable'; id: string }
+/** How far a selection may move on each axis, as [min, max] deltas. */
+type Range = { x: [number, number]; y: [number, number] }
+
+const noSelection: ReadonlySet<string> = new Set()
 
 const tools: { id: Tool; label: string; icon: ReactNode }[] = [
   { id: 'select', label: 'Select', icon: <MousePointer2 className="size-5" aria-hidden="true" /> },
@@ -37,10 +42,16 @@ const tools: { id: Tool; label: string; icon: ReactNode }[] = [
   { id: 'cable', label: 'Cable', icon: <CableIcon className="size-5" aria-hidden="true" /> },
 ]
 
-const cursors: Record<Tool, string> = { select: 'cursor-grab', room: 'cursor-crosshair', cable: 'cursor-crosshair', lamp: 'cursor-copy', switch: 'cursor-copy', outlet: 'cursor-copy' }
+const cursors: Record<Tool, string> = { select: 'cursor-default', room: 'cursor-crosshair', cable: 'cursor-crosshair', lamp: 'cursor-copy', switch: 'cursor-copy', outlet: 'cursor-copy' }
 
 const snap = (value: number, step: number, max: number) => Math.min(max, Math.max(0, Math.round(value / step) * step))
 const snapPoint = ({ x, y }: Point, step: number) => ({ x: snap(x, step, planSize.w), y: snap(y, step, planSize.h) })
+const clamp = (value: number, [min, max]: [number, number]) => Math.min(max, Math.max(min, value))
+
+/** The rectangle spanned by two corners. */
+function spanned(a: Point, b: Point) {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) }
+}
 
 function segmentDistance(p: Point, a: Point, b: Point) {
   const dx = b.x - a.x
@@ -67,15 +78,18 @@ type PlanCanvasProps = {
  * The floor plan in grid cells, drawn in SVG. Rooms are rectangles, devices are plan symbols
  * and cables run at right angles between them. The dock sets the tool; devices can also be
  * dragged straight from the dock onto the plan. With the power on the plan only reports clicks.
- * The view fits the drawing until the user pans (drag empty space in Select mode or with the
- * power on) or zooms (wheel, trackpad or two-finger pinch); a double click fits it again.
+ * In Select mode a drag on empty space draws a selection box; the selection drags as a group and
+ * Delete or Backspace removes it. The view fits the drawing until the user pans (middle-button drag
+ * anywhere, two fingers, or a drag on empty space with the power on) or zooms (wheel, trackpad or
+ * pinch); a double click fits it again.
  */
 export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onChange, onPress }: PlanCanvasProps) {
   const svg = useRef<SVGSVGElement>(null)
   // A drag from the dock ends in a click on the dock button; this swallows it.
   const swallowClick = useRef(false)
   const [gesture, setGesture] = useState<Gesture | null>(null)
-  const [selection, setSelection] = useState<Selection | null>(null)
+  // Ids of the selected rooms, cables and devices.
+  const [selection, setSelection] = useState(noSelection)
   const devices = new Map(layout.devices.map((device) => [device.id, device]))
   const isEmpty = layout.rooms.length === 0 && layout.devices.length <= 1
   // Null while the view follows the drawing; set once the user pans or zooms.
@@ -127,16 +141,45 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
     if (anchor) setGesture({ kind: 'pinch', from: view, anchor, cellPx: cellPx(), distance: Math.hypot(a.x - b.x, a.y - b.y), midX, midY })
   }
 
-  function startPan(event: PointerEvent<SVGSVGElement>, point: Point) {
+  function startPan(event: PointerEvent<SVGSVGElement>) {
     event.currentTarget.setPointerCapture(event.pointerId)
-    setGesture({ kind: 'pan', from: view, point, cellPx: cellPx(), startX: event.clientX, startY: event.clientY, moved: false })
+    setGesture({ kind: 'pan', from: view, cellPx: cellPx(), startX: event.clientX, startY: event.clientY, moved: false })
   }
 
   /** What a press without movement selects in Select mode: a cable, else a room, else nothing. */
   function selectAt(point: Point) {
+    const id = cableAt(point)?.id ?? roomAt(layout.rooms, point)?.id
+    setSelection(id ? new Set([id]) : noSelection)
+  }
+
+  /** Whether the point is on a selected cable or inside a selected room, so a press there drags the selection. */
+  function onSelection(point: Point) {
+    // Cables follow their devices, so a selection of only cables has nothing to drag.
+    if (!layout.devices.some((device) => selection.has(device.id)) && !layout.rooms.some((room) => selection.has(room.id))) return false
     const cable = cableAt(point)
-    const room = roomAt(layout.rooms, point)
-    setSelection(cable ? { kind: 'cable', id: cable.id } : room ? { kind: 'room', id: room.id } : null)
+    if (cable && selection.has(cable.id)) return true
+    return layout.rooms.some((room) => selection.has(room.id) && point.x >= room.x && point.x <= room.x + room.w && point.y >= room.y && point.y <= room.y + room.h)
+  }
+
+  function startMove(event: PointerEvent<SVGSVGElement>, ids: ReadonlySet<string>, start: Point, pressed: Device | undefined) {
+    const rooms = layout.rooms.filter((room) => ids.has(room.id))
+    const moving = layout.devices.filter((device) => ids.has(device.id))
+    const xs = [...rooms.flatMap((room) => [room.x, room.x + room.w]), ...moving.map((device) => device.x)]
+    const ys = [...rooms.flatMap((room) => [room.y, room.y + room.h]), ...moving.map((device) => device.y)]
+    const range: Range = { x: [-Math.min(...xs), planSize.w - Math.max(...xs)], y: [-Math.min(...ys), planSize.h - Math.max(...ys)] }
+    setSelection(ids)
+    setGesture({ kind: 'move', ids, pressed, start, delta: { x: 0, y: 0 }, step: rooms.length > 0 ? 1 : 0.5, range, startX: event.clientX, startY: event.clientY, moved: false })
+  }
+
+  /** Devices inside the box, plus rooms and cables that lie fully inside it. */
+  function selectIn(a: Point, b: Point) {
+    const box = spanned(a, b)
+    const inside = ({ x, y }: Point) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h
+    const picked = layout.devices.filter(inside)
+    const ids = new Set(picked.map((device) => device.id))
+    for (const room of layout.rooms) if (inside(room) && inside({ x: room.x + room.w, y: room.y + room.h })) ids.add(room.id)
+    for (const cable of layout.cables) if (picked.some((device) => device.id === cable.from) && picked.some((device) => device.id === cable.to)) ids.add(cable.id)
+    setSelection(ids)
   }
 
   function deviceAt(point: Point) {
@@ -169,6 +212,11 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
   }
 
   function handleDown(event: PointerEvent<SVGSVGElement>) {
+    // The middle button pans from anywhere, whatever the tool.
+    if (event.button === 1) {
+      if (!gesture) startPan(event)
+      return
+    }
     if (event.button !== 0) return
     // Captured so its release is seen even off the plan and never lingers in `pointers`.
     event.currentTarget.setPointerCapture(event.pointerId)
@@ -183,20 +231,17 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
     const device = deviceAt(point)
     if (live) {
       if (device) onPress(device)
-      else startPan(event, point)
+      else startPan(event)
       return
     }
-    setSelection(null)
 
     if (tool === 'select') {
-      if (device) {
-        event.currentTarget.setPointerCapture(event.pointerId)
-        setGesture({ kind: 'move', id: device.id, grab: { x: device.x - point.x, y: device.y - point.y }, at: device, startX: event.clientX, startY: event.clientY, moved: false })
-      } else {
-        startPan(event, point)
-      }
+      if (device) startMove(event, selection.has(device.id) ? selection : new Set([device.id]), point, device)
+      else if (onSelection(point)) startMove(event, selection, point, undefined)
+      else setGesture({ kind: 'marquee', start: point, end: point, startX: event.clientX, startY: event.clientY, moved: false })
       return
     }
+    setSelection(noSelection)
     if (!toPlan(event)) return
     if (tool === 'room') {
       const start = snapPoint(point, 1)
@@ -235,46 +280,55 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
       setManualView({ ...zoomed, x: zoomed.x - ((a.x + b.x) / 2 - gesture.midX) / px, y: zoomed.y - ((a.y + b.y) / 2 - gesture.midY) / px })
       return
     }
+    if (gesture.kind === 'move' || gesture.kind === 'marquee') {
+      const point = toCells(event.clientX, event.clientY)
+      if (!point) return
+      const moved = gesture.moved || Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) >= 5
+      if (gesture.kind === 'marquee') {
+        setGesture({ ...gesture, moved, end: point })
+        return
+      }
+      const { start, step, range } = gesture
+      const delta = { x: clamp(Math.round((point.x - start.x) / step) * step, range.x), y: clamp(Math.round((point.y - start.y) / step) * step, range.y) }
+      setGesture({ ...gesture, moved, delta })
+      return
+    }
     const point = toPlan(event)
     if (!point) return
     if (gesture.kind === 'room') setGesture({ ...gesture, end: snapPoint(point, 1) })
     if (gesture.kind === 'cable') setGesture({ ...gesture, at: point })
-    if (gesture.kind === 'move') {
-      const moved = gesture.moved || Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) >= 5
-      setGesture({ ...gesture, moved, at: snapPoint({ x: point.x + gesture.grab.x, y: point.y + gesture.grab.y }, 0.5) })
-    }
   }
 
   function handleUp(event: PointerEvent<SVGSVGElement>) {
     pointers.current.delete(event.pointerId)
     if (!gesture || gesture.kind === 'place') return
     setGesture(null)
-    if (gesture.kind === 'pinch') return
-    if (gesture.kind === 'pan') {
-      if (!gesture.moved && !live) selectAt(gesture.point)
+    if (gesture.kind === 'pinch' || gesture.kind === 'pan') return
+    if (gesture.kind === 'marquee') {
+      if (gesture.moved) selectIn(gesture.start, gesture.end)
+      else selectAt(gesture.start)
       return
     }
     const point = toPlan(event)
 
     if (gesture.kind === 'move') {
-      const device = devices.get(gesture.id)
-      if (!device) return
+      const { ids, delta, pressed } = gesture
       if (!gesture.moved) {
-        onPress(device)
+        if (pressed) onPress(pressed)
+        else selectAt(gesture.start)
         return
       }
-      const { at } = gesture
-      const blocked = layout.devices.some((other) => other.id !== device.id && other.x === at.x && other.y === at.y)
-      if (!blocked) onChange({ ...layout, devices: layout.devices.map((item) => item.id === device.id ? { ...item, ...at } : item) })
+      if (!delta.x && !delta.y) return
+      const shift = <T extends Point & { id: string }>(item: T): T => ids.has(item.id) ? { ...item, x: item.x + delta.x, y: item.y + delta.y } : item
+      const moved = layout.devices.filter((device) => ids.has(device.id)).map(shift)
+      const blocked = layout.devices.some((other) => !ids.has(other.id) && moved.some((device) => device.x === other.x && device.y === other.y))
+      if (!blocked) onChange({ ...layout, rooms: layout.rooms.map(shift), devices: layout.devices.map(shift) })
       return
     }
     if (gesture.kind === 'room') {
-      const { start, end } = gesture
-      const w = Math.abs(end.x - start.x)
-      const h = Math.abs(end.y - start.y)
+      const { x, y, w, h } = spanned(gesture.start, gesture.end)
       if (w < 1 || h < 1) return
-      const room = { id: crypto.randomUUID(), name: `Room ${layout.rooms.length + 1}`, x: Math.min(start.x, end.x), y: Math.min(start.y, end.y), w, h }
-      onChange({ ...layout, rooms: [...layout.rooms, room] })
+      onChange({ ...layout, rooms: [...layout.rooms, { id: crypto.randomUUID(), name: `Room ${layout.rooms.length + 1}`, x, y, w, h }] })
       return
     }
     const target = point && deviceAt(point)
@@ -306,34 +360,52 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
     if (gesture.at) place(gesture.device, gesture.at)
   }
 
-  function remove(target: Selection) {
-    setSelection(null)
-    if (target.kind === 'room') onChange({ ...layout, rooms: layout.rooms.filter((room) => room.id !== target.id) })
-    else onChange({ ...layout, cables: layout.cables.filter((cable) => cable.id !== target.id) })
+  // The selection split by kind. The supply is part of every plan, so it moves but never deletes.
+  const picked = {
+    rooms: layout.rooms.filter((room) => selection.has(room.id)),
+    cables: layout.cables.filter((cable) => selection.has(cable.id)),
+    devices: layout.devices.filter((device) => selection.has(device.id) && device.kind !== 'supply'),
+  }
+  const deletable = picked.rooms.length + picked.cables.length + picked.devices.length
+
+  /** Removes the selection, with every cable to a removed device. */
+  function removeSelection() {
+    const gone = new Set(picked.devices.map((device) => device.id))
+    setSelection(noSelection)
+    onChange({
+      rooms: layout.rooms.filter((room) => !selection.has(room.id)),
+      devices: layout.devices.filter((device) => !gone.has(device.id)),
+      cables: layout.cables.filter((cable) => !selection.has(cable.id) && !gone.has(cable.from) && !gone.has(cable.to)),
+    })
   }
 
-  // Where a selected room or cable shows its delete button.
-  function deleteSpot(target: Selection): Point | null {
-    if (target.kind === 'room') {
-      const room = layout.rooms.find((item) => item.id === target.id)
-      return room ? { x: room.x + room.w - 0.5, y: room.y + 0.5 } : null
-    }
-    const cable = layout.cables.find((item) => item.id === target.id)
+  // Where the selection shows its delete button.
+  function deleteSpot(): Point | null {
+    if (deletable === 0) return null
+    const [room] = picked.rooms
+    if (room && deletable === 1) return { x: room.x + room.w - 0.5, y: room.y + 0.5 }
+    const [cable] = picked.cables
     const a = cable && devices.get(cable.from)
     const b = cable && devices.get(cable.to)
-    if (!a || !b) return null
-    // The bend, unless it sits on a device; then the middle of the straight run.
-    return a.x !== b.x && a.y !== b.y ? { x: b.x, y: a.y } : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    if (a && b && deletable === 1) {
+      // The bend, unless it sits on a device; then the middle of the straight run.
+      return a.x !== b.x && a.y !== b.y ? { x: b.x, y: a.y } : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+    }
+    // Otherwise just outside the top right of everything selected.
+    const ends = picked.cables.flatMap((item) => [devices.get(item.from), devices.get(item.to)]).filter((device) => device !== undefined)
+    const points = [...[...picked.devices, ...ends].map(({ x, y }) => ({ x: x + 0.5, y: y - 0.5 })), ...picked.rooms.map((item) => ({ x: item.x + item.w, y: item.y }))]
+    return { x: Math.max(...points.map((point) => point.x)) + 0.4, y: Math.min(...points.map((point) => point.y)) - 0.4 }
   }
 
-  const position = (device: Device) => gesture?.kind === 'move' && gesture.id === device.id && gesture.moved ? gesture.at : device
-  const spot = selection && !live ? deleteSpot(selection) : null
-  const roomDraft = gesture?.kind === 'room' ? {
-    x: Math.min(gesture.start.x, gesture.end.x),
-    y: Math.min(gesture.start.y, gesture.end.y),
-    w: Math.abs(gesture.end.x - gesture.start.x),
-    h: Math.abs(gesture.end.y - gesture.start.y),
-  } : null
+  // Items of the selection follow the pointer while it is dragged.
+  const dragging = gesture?.kind === 'move' && gesture.moved ? gesture : null
+  const position = <T extends Point & { id: string }>(item: T): Point =>
+    dragging?.ids.has(item.id) ? { x: item.x + dragging.delta.x, y: item.y + dragging.delta.y } : item
+  const spot = live ? null : deleteSpot()
+  // With the power on nothing is selectable, so nothing shows as selected.
+  const selected = live ? noSelection : selection
+  const roomDraft = gesture?.kind === 'room' ? spanned(gesture.start, gesture.end) : null
+  const marquee = gesture?.kind === 'marquee' && gesture.moved ? spanned(gesture.start, gesture.end) : null
   const cableStart = gesture?.kind === 'cable' ? devices.get(gesture.from) : undefined
 
   return (
@@ -342,9 +414,20 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
         ref={attachSvg}
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
         // While editing, the dock gets its own strip below the plan.
-        className={`w-full touch-none select-none ${live ? 'h-full' : 'h-[calc(100%-3.75rem)]'} ${gesture?.kind === 'pan' && gesture.moved ? 'cursor-grabbing' : live ? 'cursor-grab' : cursors[tool]}`}
+        className={`w-full touch-none select-none focus:outline-none ${live ? 'h-full' : 'h-[calc(100%-3.75rem)]'} ${gesture?.kind === 'pan' && gesture.moved ? 'cursor-grabbing' : live ? 'cursor-grab' : cursors[tool]}`}
         aria-label="Floor plan"
         role="img"
+        // Focusable so Delete and Escape reach it after a click on the plan.
+        tabIndex={-1}
+        onKeyDown={(event) => {
+          if (live) return
+          if ((event.key === 'Delete' || event.key === 'Backspace') && deletable > 0) removeSelection()
+          if (event.key === 'Escape') setSelection(noSelection)
+        }}
+        // Stops the browser's middle-click autoscroll so the middle button can pan.
+        onMouseDown={(event) => {
+          if (event.button === 1) event.preventDefault()
+        }}
         onPointerDown={handleDown}
         onPointerMove={handleMove}
         onPointerUp={handleUp}
@@ -370,22 +453,25 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
         </defs>
         <rect width={planSize.w} height={planSize.h} fill="url(#plan-grid)" />
 
-        {layout.rooms.map((room) => (
-          <g key={room.id}>
-            <rect
-              x={room.x}
-              y={room.y}
-              width={room.w}
-              height={room.h}
-              className={selection?.id === room.id ? 'fill-surface stroke-accent' : 'fill-surface stroke-foreground/85'}
-              strokeWidth={0.16}
-            />
-            <text x={room.x + 0.35} y={room.y + 0.75} fontSize={0.45} className="fill-muted font-medium">
-              {room.name}
-              <tspan dx={0.3} fontSize={0.36} className="fill-muted/70 font-mono font-normal">{formatSize(room.w, room.h)}</tspan>
-            </text>
-          </g>
-        ))}
+        {layout.rooms.map((room) => {
+          const { x, y } = position(room)
+          return (
+            <g key={room.id}>
+              <rect
+                x={x}
+                y={y}
+                width={room.w}
+                height={room.h}
+                className={selected.has(room.id) ? 'fill-surface stroke-accent' : 'fill-surface stroke-foreground/85'}
+                strokeWidth={0.16}
+              />
+              <text x={x + 0.35} y={y + 0.75} fontSize={0.45} className="fill-muted font-medium">
+                {room.name}
+                <tspan dx={0.3} fontSize={0.36} className="fill-muted/70 font-mono font-normal">{formatSize(room.w, room.h)}</tspan>
+              </text>
+            </g>
+          )
+        })}
         {roomDraft && (
           <g>
             <rect x={roomDraft.x} y={roomDraft.y} width={roomDraft.w} height={roomDraft.h} className="fill-accent/5 stroke-accent" strokeWidth={0.08} strokeDasharray=".3 .2" />
@@ -399,7 +485,7 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
           const a = devices.get(cable.from)
           const b = devices.get(cable.to)
           if (!a || !b) return null
-          const active = selection?.id === cable.id || highlighted === a.id || highlighted === b.id
+          const active = selected.has(cable.id) || highlighted === a.id || highlighted === b.id
           const feed = a.kind === 'supply' || b.kind === 'supply'
           return (
             <path
@@ -425,7 +511,7 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
           const fault = state?.kind === 'outlet' && !state.readout.ok ? state.readout.text
             : state?.kind === 'lamp' && state.lit && !state.earthed ? 'NO PE' : null
           const { done, total } = boxProgress(device, layout, boxes)
-          const tone = highlighted === device.id ? 'stroke-accent text-accent fill-background'
+          const tone = highlighted === device.id || selected.has(device.id) ? 'stroke-accent text-accent fill-background'
             : lit || on ? 'stroke-lit text-lit fill-lit/25'
               : 'stroke-foreground text-foreground fill-background'
           return (
@@ -444,14 +530,18 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
           </g>
         )}
 
-        {spot && selection && (
+        {marquee && (
+          <rect x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} className="fill-accent/10 stroke-accent" strokeWidth={0.05} />
+        )}
+
+        {spot && !gesture && (
           <g
             transform={`translate(${spot.x} ${spot.y})`}
             className="cursor-pointer"
             role="button"
-            aria-label={selection.kind === 'room' ? 'Delete room' : 'Delete cable'}
+            aria-label={deletable > 1 ? 'Delete selection' : picked.rooms.length > 0 ? 'Delete room' : picked.cables.length > 0 ? 'Delete cable' : 'Delete device'}
             onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => remove(selection)}
+            onClick={removeSelection}
           >
             <circle r={0.38} className="fill-raised stroke-border" strokeWidth={0.04} />
             <path d="M-.14 -.14L.14 .14M.14 -.14L-.14 .14" className="stroke-foreground" strokeWidth={0.06} strokeLinecap="round" />

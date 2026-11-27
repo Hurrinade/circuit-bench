@@ -28,7 +28,7 @@ const rockerTravel = 0.1875
 type MechanismProps = {
   traveler?: Traveler
   /** Terminals whose lever is lifted. */
-  open?: readonly Terminal[]
+  open?: readonly string[]
   onToggle?: () => void
   onHover?: (hovered: boolean) => void
 }
@@ -128,7 +128,7 @@ export function FrontSwitch({ traveler, lit, onToggle, onHover }: FrontSwitchPro
   )
 }
 
-export function RearSwitch({ open }: { open: readonly Terminal[] }) {
+export function RearSwitch({ open }: { open: readonly string[] }) {
   return (
     <RearPlate>
       <SwitchMechanism open={open} />

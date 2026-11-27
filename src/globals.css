@@ -14,6 +14,7 @@
   --color-accent-foreground: #111925;
   --color-success: #9ce3bb;
   --color-warning: #f2bb87;
+  --color-lit: #f6d98a;
 
   /* One-shot fade for action feedback; ends hidden so it never repaints continuously. */
   --animate-notice: notice-fade 4.5s ease-in forwards;

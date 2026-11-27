@@ -1,13 +1,13 @@
 import type { Vector3 } from 'three'
 
-/** Which of a terminal's two wire entries a conductor sits in. */
-export type Entry = 0 | 1
+/** Index of the terminal entry a conductor sits in. */
+export type Entry = number
 
 export type ClampKind = keyof typeof clampCopy
 
 export const clampCopy = {
-  screw: { count: 'clamps', move: 'Open the screw clamp to move this wire.', close: 'Close each screw clamp before testing.' },
-  lever: { count: 'levers', move: 'Open the terminal lever to move this wire.', close: 'Close each terminal lever before testing.' },
+  screw: { count: 'clamps', move: 'Open the screw clamp to move this wire.', add: 'Open the screw clamp to add a wire.', close: 'Close each screw clamp before testing.' },
+  lever: { count: 'levers', move: 'Open the terminal lever to move this wire.', add: 'Open the terminal lever to add a wire.', close: 'Close each terminal lever before testing.' },
 }
 
 /** One device's terminals, wired in its own back view. */
@@ -18,6 +18,8 @@ export type Board = {
   entryRotation: readonly [number, number, number]
   /** Text color of the terminal markings: light on dark housings, dark on white plastic. */
   markings: 'light' | 'dark'
+  /** Labels of the cables entering the box, one jacket each. Absent means one unlabelled cable. */
+  jackets?: readonly string[]
 }
 
 export type Conductor<T extends string, B extends string> = {
@@ -31,13 +33,19 @@ export type Conductor<T extends string, B extends string> = {
   board: B
   /** Terminals this conductor may land on. */
   terminals: readonly T[]
+  /** Index into the board's `jackets`; defaults to the first cable. */
+  jacket?: number
 }
 
 export type TerminalSpec<B extends string> = {
   label: string
   board: B
-  /** Entry centers in rear-view world space. */
-  entries: readonly [Vector3, Vector3]
+  /** Entry centers in rear-view world space; each entry holds one wire. */
+  entries: readonly Vector3[]
+  /** Overrides the board's clamp, for parts like lever connectors in a screw-terminal box. */
+  clamp?: ClampKind
+  /** Overrides the board's entry rotation. */
+  entryRotation?: readonly [number, number, number]
   /** Where the terminal marking floats. */
   labelAt: Vector3
   /** Where the clamp control sits. */
@@ -64,6 +72,17 @@ export type WiringLesson<W extends string, T extends string, B extends string> =
 export type TerminalEntry<T extends string> = { terminal: T; entry: Entry }
 export type Connection<T extends string> = TerminalEntry<T> & { clamped: boolean }
 export type Connections<W extends string, T extends string> = Partial<Record<W, Connection<T>>>
+
+/** The clamp a terminal uses: its own, or its board's. */
+export function clampOf<W extends string, T extends string, B extends string>(lesson: WiringLesson<W, T, B>, terminal: T) {
+  const spec = lesson.terminals[terminal]
+  return spec.clamp ?? lesson.boards[spec.board].clamp
+}
+
+/** Horizontal shift of a cable jacket, so several cables enter a box side by side. */
+export function jacketOffset(index: number, count: number) {
+  return (index - (count - 1) / 2) * 1.5
+}
 
 /** Checks every board in order and reports the first problem, prefixed with its board when there are several. */
 export function getConnectionResult<W extends string, T extends string, B extends string>(

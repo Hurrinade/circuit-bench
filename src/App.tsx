@@ -2,11 +2,13 @@ import { ChevronDown, Zap } from 'lucide-react'
 import { useState } from 'react'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from './components/ui/DropdownMenu'
 import { OutletLesson } from './outlet/OutletLesson'
+import { PlanPage } from './plan/PlanPage'
 import { SwitchLesson } from './switch/SwitchLesson'
 
 const lessons = [
   { id: 'outlet', title: 'Connect a Schuko outlet', Lesson: OutletLesson },
   { id: 'switch', title: 'Wire a light switch', Lesson: SwitchLesson },
+  { id: 'plan', title: 'My flat', Lesson: PlanPage },
 ] as const
 
 type LessonId = (typeof lessons)[number]['id']
@@ -35,6 +37,6 @@ export function App() {
     </DropdownMenu>
   )
 
-  // A fresh key per lesson resets its wiring state.
+  // A fresh key per lesson resets its wiring state. The flat plan keeps its own in storage.
   return <Lesson key={id} heading={heading} />
 }

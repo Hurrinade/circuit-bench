@@ -2,22 +2,52 @@ import type { ThreeEvent } from '@react-three/fiber'
 import { useRef, useState, type ReactNode } from 'react'
 import { CanvasTexture, CatmullRomCurve3, Euler, Plane, Ray, SRGBColorSpace, Vector3 } from 'three'
 import { Studio } from './Studio'
-import type { Board, Conductor, Connection, Connections, Entry, TerminalEntry, TerminalSpec, WiringLesson } from './wiring'
+import { clampOf, jacketOffset, type Board, type Conductor, type Connections, type Entry, type TerminalEntry, type TerminalSpec, type WiringLesson } from './wiring'
 
 // Starting view direction for the back of a device.
 const rearHome = new Vector3(1.7, -4.75, 10.4)
 const wireDepth = 0.76
 const wirePlane = new Plane(new Vector3(0, 0, 1), -wireDepth)
-const entryIndices: Entry[] = [0, 1]
-// The supply cable comes in from the lower left; every lesson shares it.
-const jacket = new CatmullRomCurve3([
-  new Vector3(-3.2, -3.75, 0.76),
-  new Vector3(-1.64, -3.33, 0.83),
-  new Vector3(-0.54, -2.84, 0.89),
-])
+// Cables come in from the lower left. One cable sits at offset 0; several sit side by side.
+const jackets = new Map<number, CatmullRomCurve3>()
+
+/** Cable jacket shifted `offset` along x, cached so drags do not rebuild its geometry. */
+function jacketCurve(offset: number) {
+  const cached = jackets.get(offset)
+  if (cached) return cached
+  const curve = new CatmullRomCurve3([
+    new Vector3(-3.2 + offset, -3.75, 0.76),
+    new Vector3(-1.64 + offset, -3.33, 0.83),
+    new Vector3(-0.54 + offset, -2.84, 0.89),
+  ])
+  jackets.set(offset, curve)
+  return curve
+}
 
 const markingColor = { light: '#f1f4f8', dark: '#22272c' }
 const labelTextures = new Map<string, CanvasTexture>()
+const tagTextures = new Map<string, CanvasTexture>()
+
+/** Cable name printed beside its jacket, cached per text. */
+function tagTexture(text: string) {
+  const cached = tagTextures.get(text)
+  if (cached) return cached
+  const image = document.createElement('canvas')
+  image.width = 256
+  image.height = 64
+  const context = image.getContext('2d')
+  if (context) {
+    context.font = '500 38px Inter, system-ui, sans-serif'
+    context.textAlign = 'center'
+    context.textBaseline = 'middle'
+    context.fillStyle = '#d6dbe2'
+    context.fillText(text, 128, 34)
+  }
+  const texture = new CanvasTexture(image)
+  texture.colorSpace = SRGBColorSpace
+  tagTextures.set(text, texture)
+  return texture
+}
 
 /** Terminal marking drawn on a canvas, cached per text and tone. */
 function labelTexture(text: string, tone: Board['markings']) {
@@ -50,20 +80,22 @@ type Drag<W extends string, T extends string> = {
   target?: TerminalEntry<T>
 }
 
-/** Seated wires leave the entry along `lead`, the direction the entry faces. */
-function wireCurve(looseX: number, tip: Vector3, lead: Vector3 | null) {
-  const spread = looseX * 0.23
+/** Seated wires leave the entry along `lead`, the direction the entry faces. `offset` is the jacket's. */
+function wireCurve(looseX: number, offset: number, tip: Vector3, lead: Vector3 | null) {
+  const spread = (looseX - offset) * 0.23
   return new CatmullRomCurve3([
-    new Vector3(-0.73 + spread * 0.28, -2.98, 0.88),
-    new Vector3(-0.38 + spread, -2.73, 0.92),
+    new Vector3(-0.73 + offset + spread * 0.28, -2.98, 0.88),
+    new Vector3(-0.38 + offset + spread, -2.73, 0.92),
     new Vector3(tip.x * 0.85 - 0.12, Math.min(-2.32, tip.y - 0.45), 0.78),
     ...(lead ? [tip.clone().addScaledVector(lead, 0.3)] : []),
     tip,
   ])
 }
 
-function Wire<T extends string, B extends string>({ conductor, tip, lead }: { conductor: Conductor<T, B>; tip: Vector3; lead: Vector3 | null }) {
-  const curve = wireCurve(conductor.looseX, tip, lead)
+type WireProps<T extends string, B extends string> = { conductor: Conductor<T, B>; offset: number; tip: Vector3; lead: Vector3 | null }
+
+function Wire<T extends string, B extends string>({ conductor, offset, tip, lead }: WireProps<T, B>) {
+  const curve = wireCurve(conductor.looseX, offset, tip, lead)
   const tipRotation = curve.getTangent(1)
   const tipCenter = tip.clone().addScaledVector(tipRotation, 0.066)
   const stripe = conductor.stripe
@@ -114,7 +146,8 @@ type WiringViewProps<W extends string, T extends string, B extends string> = {
 }
 
 /**
- * Back of a device with a loose supply cable. Drag a wire tip (or tap a wire, then an entry)
+ * Back of a device with its cables' loose wires.
+ * Each terminal entry holds one wire; a clamp closes on every wire in its terminal. Drag a wire tip (or tap a wire, then an entry)
  * to seat it, then tap the clamp control to close it. Drag an unclamped wire off to unplug it.
  */
 export function WiringView<W extends string, T extends string, B extends string>({
@@ -131,23 +164,26 @@ export function WiringView<W extends string, T extends string, B extends string>
   const gesture = useRef<Drag<W, T> | null>(null)
   const [drag, setDrag] = useState<Drag<W, T> | null>(null)
   const { terminals } = lesson
-  const { entryRotation, clamp, markings } = lesson.boards[board]
+  const { entryRotation, markings, jackets: jacketLabels } = lesson.boards[board]
   const conductors = Object.values<Conductor<T, B> & { id: W }>(lesson.conductors).filter((item) => item.board === board)
   const boardTerminals = Object.values<TerminalSpec<B> & { id: T }>(terminals).filter((item) => item.board === board)
-  const lead = new Vector3(0, 0, 1).applyEuler(new Euler(...entryRotation))
+  const jacketCount = jacketLabels?.length ?? 1
+  const rotationOf = (spec: TerminalSpec<B>) => spec.entryRotation ?? entryRotation
+  // The direction a wire leaves a terminal's entries.
+  const leadOf = (terminal: T) => new Vector3(0, 0, 1).applyEuler(new Euler(...rotationOf(terminals[terminal])))
 
   function findTarget(ray: Ray) {
     let target: TerminalEntry<T> | undefined
     let closest = 0.22 ** 2
 
     for (const { id, entries } of boardTerminals) {
-      for (const entry of entryIndices) {
-        const distance = ray.distanceSqToPoint(entries[entry])
+      entries.forEach((point, entry) => {
+        const distance = ray.distanceSqToPoint(point)
         if (distance < closest) {
           closest = distance
           target = { terminal: id, entry }
         }
-      }
+      })
     }
 
     return target
@@ -215,22 +251,37 @@ export function WiringView<W extends string, T extends string, B extends string>
     <div className={drag ? 'h-full cursor-grabbing' : 'h-full cursor-grab'} aria-hidden="true">
       <Studio home={rearHome}>
         {hardware}
-        <mesh>
-          <tubeGeometry args={[jacket, 24, 0.225, 14, false]} />
-          <meshStandardMaterial color="#282c30" roughness={0.68} />
-        </mesh>
+        {Array.from({ length: jacketCount }, (_, index) => {
+          const offset = jacketOffset(index, jacketCount)
+          const label = jacketLabels?.[index]
+          return (
+            <group key={index}>
+              <mesh>
+                <tubeGeometry args={[jacketCurve(offset), 24, 0.225, 14, false]} />
+                <meshStandardMaterial color="#282c30" roughness={0.68} />
+              </mesh>
+              {label && (
+                <mesh position={[-2.05 + offset, -3.85, 1.05]} renderOrder={2}>
+                  <planeGeometry args={[1.12, 0.28]} />
+                  <meshBasicMaterial map={tagTexture(label)} transparent depthWrite={false} depthTest={false} />
+                </mesh>
+              )}
+            </group>
+          )
+        })}
         {conductors.map((conductor) => {
           const { id, looseX, looseY } = conductor
           const connection = connections[id]
           const activeDrag = drag?.wire === id ? drag : null
           const anchor = activeDrag ? activeDrag.target : connection
+          const lead = anchor ? leadOf(anchor.terminal) : null
           const position = anchor ? terminals[anchor.terminal].entries[anchor.entry]
             : activeDrag?.position ?? new Vector3(looseX, looseY, wireDepth)
           // Seated wires are grabbed a little way out along the lead; loose ones just above the copper.
-          const handle = anchor ? position.clone().addScaledVector(lead, 0.19) : position.clone().setY(position.y + 0.065)
+          const handle = lead ? position.clone().addScaledVector(lead, 0.19) : position.clone().setY(position.y + 0.065)
           return (
             <group key={id}>
-              <Wire conductor={conductor} tip={position} lead={anchor ? lead : null} />
+              <Wire conductor={conductor} offset={jacketOffset(conductor.jacket ?? 0, jacketCount)} tip={position} lead={lead} />
               {selected === id && !drag && (
                 <mesh position={anchor ? handle : [position.x, position.y + 0.08, position.z + 0.03]} renderOrder={anchor ? 2 : 0}>
                   <ringGeometry args={[0.204, 0.225, 34]} /><meshBasicMaterial color="#a9dcff" depthTest={!anchor} />
@@ -252,20 +303,25 @@ export function WiringView<W extends string, T extends string, B extends string>
             </group>
           )
         })}
-        {boardTerminals.map(({ id, entries, label, labelAt, clampAt }) => {
-          const connection = Object.values<Connection<T> | undefined>(connections).find((item) => item?.terminal === id)
+        {boardTerminals.map((spec) => {
+          const { id, entries, label, labelAt, clampAt } = spec
+          const seated = conductors.flatMap(({ id: wire }) => {
+            const connection = connections[wire]
+            return connection?.terminal === id ? [connection] : []
+          })
+          const clamped = seated.some((connection) => connection.clamped)
 
           return (
             <group key={id}>
-              {entryIndices.map((entry) => {
+              {entries.map((point, entry) => {
                 const targeted = drag?.target?.terminal === id && drag.target.entry === entry
-                const occupied = connection?.entry === entry
+                const occupied = seated.some((connection) => connection.entry === entry)
                 return (
-                  <group key={entry} position={entries[entry]} rotation={entryRotation}>
+                  <group key={entry} position={point} rotation={rotationOf(spec)}>
                     <mesh renderOrder={1}>
                       <ringGeometry args={[0.094, 0.122, 28]} />
                       <meshBasicMaterial
-                        color={connection?.clamped && occupied ? '#9ce3bb' : targeted ? '#a9dcff' : '#d1d9e1'}
+                        color={clamped && occupied ? '#9ce3bb' : targeted ? '#a9dcff' : '#d1d9e1'}
                         transparent
                         opacity={targeted || occupied ? 0.95 : 0.53}
                         depthTest={false}
@@ -287,7 +343,7 @@ export function WiringView<W extends string, T extends string, B extends string>
                 <planeGeometry args={[0.36, 0.27]} />
                 <meshBasicMaterial map={labelTexture(label, markings)} transparent depthWrite={false} depthTest={false} />
               </mesh>
-              {connection && (
+              {seated.length > 0 && (
                 <group position={clampAt}>
                   <mesh
                     renderOrder={2}
@@ -297,10 +353,10 @@ export function WiringView<W extends string, T extends string, B extends string>
                     }}
                   >
                     <circleGeometry args={[0.151, 24]} />
-                    <meshBasicMaterial color={connection.clamped ? '#78bfa3' : '#c2cad3'} depthTest={false} />
+                    <meshBasicMaterial color={clamped ? '#78bfa3' : '#c2cad3'} depthTest={false} />
                   </mesh>
-                  {clamp === 'screw' && (
-                    <mesh position={[0, 0, 0.01]} rotation={[0, 0, connection.clamped ? Math.PI / 3 : 0]} renderOrder={3}>
+                  {clampOf(lesson, id) === 'screw' && (
+                    <mesh position={[0, 0, 0.01]} rotation={[0, 0, clamped ? Math.PI / 3 : 0]} renderOrder={3}>
                       <planeGeometry args={[0.165, 0.026]} />
                       <meshBasicMaterial color="#30353a" depthTest={false} />
                     </mesh>

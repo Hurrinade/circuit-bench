@@ -2,14 +2,11 @@ import { RotateCcw } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '../components/ui/Button'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
-import { clampCopy, getConnectionResult, type Board, type Conductor, type Connections, type Entry, type WiringLesson } from './wiring'
+import { NoticeLine, useNotice } from './Notice'
 import { StepsCard } from './StepsCard'
+import { useWiring } from './useWiring'
+import { clampCopy, getConnectionResult, type Board, type Conductor, type Connections, type WiringLesson } from './wiring'
 import { WiringView } from './WiringView'
-
-// Feedback on what the user just did. `id` changes on every notice so the fade restarts.
-type Notice = { message: string; tone: 'warning' | 'success'; id: number }
-
-const noticeColor = { warning: 'text-warning', success: 'text-success' } as const
 
 export type BenchState<W extends string, T extends string> = {
   connections: Connections<W, T>
@@ -43,10 +40,13 @@ export function LessonBench<W extends string, T extends string, B extends string
   const boards = Object.values<Board & { id: B }>(lesson.boards)
   const conductors = Object.values<Conductor<T, B> & { id: W }>(lesson.conductors)
   const [board, setBoard] = useState(boards[0].id)
-  const [selected, setSelected] = useState<W | null>(null)
   const [connections, setConnections] = useState<Connections<W, T>>({})
   const [tested, setTested] = useState(false)
-  const [notice, setNotice] = useState<Notice | null>(null)
+  const { notice, notify, clearNotice } = useNotice()
+  const wiring = useWiring(lesson, connections, (next) => {
+    setConnections(next)
+    setTested(false)
+  }, notify)
   // Steps start open where there is room for them beside the views.
   const [stepsOpen, setStepsOpen] = useState(() => window.matchMedia('(min-width: 1024px)').matches)
   const state = { connections, tested, runTest: test }
@@ -58,53 +58,12 @@ export function LessonBench<W extends string, T extends string, B extends string
     return `${secured}/${wires.length}${boards.length > 1 ? '' : ` ${clampCopy[clamp].count}`}`
   }
 
-  function notify(message: string, tone: Notice['tone']) {
-    setNotice((previous) => ({ message, tone, id: (previous?.id ?? 0) + 1 }))
-  }
-
   function reset() {
-    setSelected(null)
+    wiring.setSelected(null)
     setConnections({})
     setTested(false)
-    setNotice(null)
+    clearNotice()
     onReset?.()
-  }
-
-  function selectWire(wire: W) {
-    setSelected(selected === wire ? null : wire)
-  }
-
-  function connectWire(wire: W, terminal: T, entry: Entry) {
-    const current = connections[wire]
-    if (current?.terminal === terminal && current.entry === entry) {
-      setSelected(null)
-      return
-    }
-    if (current?.clamped) {
-      const { clamp } = lesson.boards[lesson.terminals[current.terminal].board]
-      notify(clampCopy[clamp].move, 'warning')
-      return
-    }
-    if (conductors.some(({ id }) => id !== wire && connections[id]?.terminal === terminal)) {
-      notify('This terminal is already occupied.', 'warning')
-      return
-    }
-    setConnections({ ...connections, [wire]: { terminal, entry, clamped: false } })
-    setSelected(null)
-    setTested(false)
-  }
-
-  function disconnectWire(wire: W) {
-    setConnections({ ...connections, [wire]: undefined })
-    setTested(false)
-  }
-
-  function toggleClamp(terminal: T) {
-    const wire = conductors.find(({ id }) => connections[id]?.terminal === terminal)
-    const current = wire && connections[wire.id]
-    if (!wire || !current) return
-    setConnections({ ...connections, [wire.id]: { ...current, clamped: !current.clamped } })
-    setTested(false)
   }
 
   function test() {
@@ -117,7 +76,7 @@ export function LessonBench<W extends string, T extends string, B extends string
     const match = boards.find(({ id }) => id === next)
     if (!match) return
     setBoard(match.id)
-    setSelected(null)
+    wiring.setSelected(null)
   }
 
   return (
@@ -143,12 +102,12 @@ export function LessonBench<W extends string, T extends string, B extends string
             lesson={lesson}
             board={board}
             hardware={rear(board, state)}
-            selected={selected}
+            selected={wiring.selected}
             connections={connections}
-            onSelect={selectWire}
-            onConnect={connectWire}
-            onDisconnect={disconnectWire}
-            onToggleClamp={toggleClamp}
+            onSelect={wiring.select}
+            onConnect={wiring.connect}
+            onDisconnect={wiring.disconnect}
+            onToggleClamp={wiring.toggleClamp}
           />
           <div className="pointer-events-none absolute top-0 left-0 flex items-center gap-2 text-xs text-muted">
             <h2 id="rear-view" className="font-medium text-foreground">Back</h2>
@@ -173,9 +132,7 @@ export function LessonBench<W extends string, T extends string, B extends string
           <StepsCard lesson={lesson} open={stepsOpen} onOpenChange={setStepsOpen} />
         </div>
 
-        <p role="status" className="pointer-events-none absolute inset-x-0 bottom-0 text-center text-sm">
-          {notice && <span key={notice.id} className={`animate-notice ${noticeColor[notice.tone]}`}>{notice.message}</span>}
-        </p>
+        <NoticeLine notice={notice} className="absolute inset-x-0 bottom-0" />
       </div>
     </main>
   )

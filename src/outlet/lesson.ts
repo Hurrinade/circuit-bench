@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import type { TerminalSpec, WiringLesson } from '../bench/wiring'
+import type { Connections, TerminalSpec, WiringLesson } from '../bench/wiring'
 
 // Legrand Mosaic 077213 (white). Sources: terminal drawing
 // https://assets.legrand.com/general/legrand-exp/np-ft-gt/f00754en-05.pdf and STEP model
@@ -34,6 +34,23 @@ export const outletLesson: WiringLesson<Terminal, Terminal, 'outlet'> = {
     PE: screwTerminal('PE', '⏚', new Vector3(-0.123, -0.19, 0.54), new Vector3(0.123, -0.19, 0.54)),
     N: screwTerminal('N', 'N', new Vector3(0.47, -0.19, 0.62), new Vector3(0.73, -0.16, 0.62)),
   },
-  finish: 'Run the virtual test',
-  success: 'Connections match. The virtual tester is on.',
+  finish: 'Drag the tester into the socket',
+  success: 'Connections match. The tester reads OK.',
+}
+
+/** What the plug-in tester's screen shows. `ok` only when every wire is on its terminal and clamped. */
+export type Readout = { text: string; ok: boolean }
+
+// The tester needs line first, then neutral for a circuit, then earth.
+const measured = [['L', 'NO L'], ['N', 'NO N'], ['PE', 'NO PE']] as const
+
+/** Reads the outlet like a real tester: a wire on the wrong terminal shows as miswired, an open clamp as no contact. */
+export function testerReadout(connections: Connections<Terminal, Terminal>): Readout {
+  const miswired = measured.some(([wire]) => {
+    const terminal = connections[wire]?.terminal
+    return terminal !== undefined && terminal !== wire
+  })
+  if (miswired) return { text: 'MISWIRED', ok: false }
+  const fault = measured.find(([wire]) => !connections[wire]?.clamped)
+  return fault ? { text: fault[1], ok: false } : { text: 'OK', ok: true }
 }

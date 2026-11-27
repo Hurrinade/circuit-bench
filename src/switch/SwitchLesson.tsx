@@ -12,8 +12,8 @@ type SwitchState = BenchState<Wire, Terminal>
 const frontHome = new Vector3(1.2, 1.1, 8.6)
 
 /**
- * Wire a one-way light switch and the lamp it controls. The first rocker press runs the
- * virtual test; once it passes, the rocker lights the lamp from the position that
+ * Wire a one-way light switch and the lamp it controls. The first rocker press tests the
+ * wiring; once it passes, the rocker lights the lamp from the position that
  * connects L to the switched line's terminal.
  */
 export function SwitchLesson({ heading }: { heading: ReactNode }) {
@@ -40,7 +40,7 @@ export function SwitchLesson({ heading }: { heading: ReactNode }) {
       frontStatus={(state) => (
         <>
           <Lightbulb className={isLit(state) ? 'size-3.5 text-success' : 'size-3.5'} aria-hidden="true" />
-          {isLit(state) ? <span className="text-success">Lamp on</span> : 'Lamp off'}
+          {isLit(state) ? <span className="text-success">Lamp on</span> : state.tested ? 'Lamp off' : 'Lamp off · press the switch to test'}
         </>
       )}
       rear={(board, { connections }) => board === 'lamp' ? <LampBlock /> : (

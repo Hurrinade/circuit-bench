@@ -6,8 +6,8 @@ export type Entry = 0 | 1
 export type ClampKind = keyof typeof clampCopy
 
 export const clampCopy = {
-  screw: { count: 'clamps', move: 'Open the screw clamp to move this wire.', close: 'Close each screw clamp before running the test.' },
-  lever: { count: 'levers', move: 'Open the terminal lever to move this wire.', close: 'Close each terminal lever before running the test.' },
+  screw: { count: 'clamps', move: 'Open the screw clamp to move this wire.', close: 'Close each screw clamp before testing.' },
+  lever: { count: 'levers', move: 'Open the terminal lever to move this wire.', close: 'Close each terminal lever before testing.' },
 }
 
 /** One device's terminals, wired in its own back view. */
@@ -84,7 +84,7 @@ export function getConnectionResult<W extends string, T extends string, B extend
     if (mismatch) return { passed: false, message: `${prefix}${mismatch.name} is connected to the wrong terminal in this exercise.` }
 
     const missing = wires.filter(({ id }) => connections[id] === undefined)
-    if (missing.length > 0) return { passed: false, message: `${prefix}Connect the remaining ${missing.length === 1 ? 'wire' : 'wires'} before running the test.` }
+    if (missing.length > 0) return { passed: false, message: `${prefix}Connect the remaining ${missing.length === 1 ? 'wire' : 'wires'} before testing.` }
 
     if (wires.some(({ id }) => !connections[id]?.clamped)) return { passed: false, message: `${prefix}${clampCopy[board.clamp].close}` }
   }

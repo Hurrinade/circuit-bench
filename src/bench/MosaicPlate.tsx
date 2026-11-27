@@ -5,7 +5,7 @@ import { Path, Shape } from 'three'
 export const white = '#e4e0d7'
 const steel = '#a4a9ac'
 
-function roundedSquare(size: number, radius: number) {
+export function roundedSquare(size: number, radius: number) {
   const s = size / 2
   return new Shape()
     .moveTo(-s + radius, -s)

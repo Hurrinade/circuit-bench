@@ -1,4 +1,4 @@
-import { FlaskConical, RotateCcw } from 'lucide-react'
+import { RotateCcw } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Button } from '../components/ui/Button'
 import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
@@ -13,9 +13,9 @@ const noticeColor = { warning: 'text-warning', success: 'text-success' } as cons
 
 export type BenchState<W extends string, T extends string> = {
   connections: Connections<W, T>
-  /** The last virtual test passed and nothing changed since. */
+  /** The last test passed and nothing changed since. */
   tested: boolean
-  /** Runs the virtual test, same as the top bar button. */
+  /** Checks the wiring and shows the result below the views. Lessons call it from their front device. */
   runTest: () => void
 }
 
@@ -29,14 +29,17 @@ type LessonBenchProps<W extends string, T extends string, B extends string> = {
   frontStatus: (state: BenchState<W, T>) => ReactNode
   /** A device seen from the back. Called only when the bench state changes, not during drags. */
   rear: (board: B, state: BenchState<W, T>) => ReactNode
+  /** Clears lesson state the bench does not own, like a plugged-in tester. */
+  onReset?: () => void
 }
 
 /**
- * Shared lesson screen: top bar, front and back views, wiring state and the virtual test.
+ * Shared lesson screen: top bar, front and back views, wiring state and the wiring check.
+ * There is no test button: each lesson tests through its front device (tester, rocker).
  * Lessons with several boards get tabs above the back view.
  * Render it with a `key` per lesson so switching lessons starts fresh.
  */
-export function LessonBench<W extends string, T extends string, B extends string>({ lesson, heading, front, frontStatus, rear }: LessonBenchProps<W, T, B>) {
+export function LessonBench<W extends string, T extends string, B extends string>({ lesson, heading, front, frontStatus, rear, onReset }: LessonBenchProps<W, T, B>) {
   const boards = Object.values<Board & { id: B }>(lesson.boards)
   const conductors = Object.values<Conductor<T, B> & { id: W }>(lesson.conductors)
   const [board, setBoard] = useState(boards[0].id)
@@ -64,6 +67,7 @@ export function LessonBench<W extends string, T extends string, B extends string
     setConnections({})
     setTested(false)
     setNotice(null)
+    onReset?.()
   }
 
   function selectWire(wire: W) {
@@ -121,7 +125,6 @@ export function LessonBench<W extends string, T extends string, B extends string
       <header className="flex flex-wrap items-center gap-x-2 gap-y-3">
         <div className="mr-auto">{heading}</div>
         <Button variant="ghost" onClick={reset}><RotateCcw className="size-4" aria-hidden="true" /> Reset</Button>
-        <Button onClick={test}><FlaskConical className="size-4" aria-hidden="true" /> Run virtual test</Button>
       </header>
 
       {/* On desktop the open steps card gets its own strip, so it never covers a terminal or wire. */}

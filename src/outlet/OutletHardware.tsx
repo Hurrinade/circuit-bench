@@ -22,32 +22,11 @@ function MosaicMechanism() {
   )
 }
 
-export function FrontOutlet({ tested }: { tested: boolean }) {
+export function FrontOutlet() {
   return (
     <group>
       <FrontPlate />
       <MosaicMechanism />
-      {tested && <VirtualTester />}
-    </group>
-  )
-}
-
-function VirtualTester() {
-  return (
-    <group position={[0, -0.08, 0.43]} rotation={[0, 0, -0.07]}>
-      <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-        <cylinderGeometry args={[0.68, 0.77, 0.48, 48]} />
-        <meshStandardMaterial color="#3a494f" roughness={0.48} />
-      </mesh>
-      <mesh position={[0, 0, 0.25]}>
-        <circleGeometry args={[0.64, 48]} /><meshStandardMaterial color="#132329" roughness={0.54} />
-      </mesh>
-      {[-0.25, 0, 0.25].map((x) => (
-        <group key={x} position={[x, 0, 0.255]}>
-          <mesh><circleGeometry args={[0.093, 28]} /><meshStandardMaterial color="#27473f" /></mesh>
-          <mesh position={[0, 0, 0.004]}><circleGeometry args={[0.061, 28]} /><meshBasicMaterial color="#9ff4bd" /></mesh>
-        </group>
-      ))}
     </group>
   )
 }

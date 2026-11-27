@@ -2,7 +2,7 @@ import type { ThreeEvent } from '@react-three/fiber'
 import { useRef, useState, type ReactNode } from 'react'
 import { CanvasTexture, CatmullRomCurve3, Euler, Plane, Ray, SRGBColorSpace, Vector3 } from 'three'
 import { Studio } from './Studio'
-import type { Conductor, Connections, Entry, TerminalEntry, WiringLesson } from './wiring'
+import type { Board, Conductor, Connection, Connections, Entry, TerminalEntry, TerminalSpec, WiringLesson } from './wiring'
 
 // Starting view direction for the back of a device.
 const rearHome = new Vector3(1.7, -4.75, 10.4)
@@ -16,11 +16,13 @@ const jacket = new CatmullRomCurve3([
   new Vector3(-0.54, -2.84, 0.89),
 ])
 
+const markingColor = { light: '#f1f4f8', dark: '#22272c' }
 const labelTextures = new Map<string, CanvasTexture>()
 
-/** Terminal marking drawn on a canvas, cached per text. */
-function labelTexture(text: string) {
-  const cached = labelTextures.get(text)
+/** Terminal marking drawn on a canvas, cached per text and tone. */
+function labelTexture(text: string, tone: Board['markings']) {
+  const key = `${tone}:${text}`
+  const cached = labelTextures.get(key)
   if (cached) return cached
   const image = document.createElement('canvas')
   image.width = 128
@@ -30,12 +32,12 @@ function labelTexture(text: string) {
     context.font = '600 62px monospace'
     context.textAlign = 'center'
     context.textBaseline = 'middle'
-    context.fillStyle = '#f1f4f8'
+    context.fillStyle = markingColor[tone]
     context.fillText(text, 64, 50)
   }
   const texture = new CanvasTexture(image)
   texture.colorSpace = SRGBColorSpace
-  labelTextures.set(text, texture)
+  labelTextures.set(key, texture)
   return texture
 }
 
@@ -60,7 +62,7 @@ function wireCurve(looseX: number, tip: Vector3, lead: Vector3 | null) {
   ])
 }
 
-function Wire<W extends string, T extends string>({ conductor, tip, lead }: { conductor: Conductor<W, T>; tip: Vector3; lead: Vector3 | null }) {
+function Wire<T extends string, B extends string>({ conductor, tip, lead }: { conductor: Conductor<T, B>; tip: Vector3; lead: Vector3 | null }) {
   const curve = wireCurve(conductor.looseX, tip, lead)
   const tipRotation = curve.getTangent(1)
   const tipCenter = tip.clone().addScaledVector(tipRotation, 0.066)
@@ -96,44 +98,51 @@ function Wire<W extends string, T extends string>({ conductor, tip, lead }: { co
   )
 }
 
-type WiringViewProps<W extends string, T extends string> = {
-  lesson: WiringLesson<W, T>
+type WiringViewProps<W extends string, T extends string, B extends string> = {
+  lesson: WiringLesson<W, T, B>
+  /** Which device to show; only its wires and terminals take part. */
+  board: B
   /** The device seen from the back. Pass a stable element so wire drags do not re-render it. */
   hardware: ReactNode
   selected: W | null
   connections: Connections<W, T>
   onSelect: (wire: W) => void
   onConnect: (wire: W, terminal: T, entry: Entry) => void
+  /** A seated wire dropped away from every entry comes back out. */
+  onDisconnect: (wire: W) => void
   onToggleClamp: (terminal: T) => void
 }
 
 /**
  * Back of a device with a loose supply cable. Drag a wire tip (or tap a wire, then an entry)
- * to seat it, then tap the clamp control to close it.
+ * to seat it, then tap the clamp control to close it. Drag an unclamped wire off to unplug it.
  */
-export function WiringView<W extends string, T extends string>({
+export function WiringView<W extends string, T extends string, B extends string>({
   lesson,
+  board,
   hardware,
   selected,
   connections,
   onSelect,
   onConnect,
+  onDisconnect,
   onToggleClamp,
-}: WiringViewProps<W, T>) {
+}: WiringViewProps<W, T, B>) {
   const gesture = useRef<Drag<W, T> | null>(null)
   const [drag, setDrag] = useState<Drag<W, T> | null>(null)
-  const { conductors, terminals, entryRotation, clamp } = lesson
-  // Keys of a Record typed by T are exactly T.
-  const terminalIds = Object.keys(terminals) as T[]
+  const { terminals } = lesson
+  const { entryRotation, clamp, markings } = lesson.boards[board]
+  const conductors = Object.values<Conductor<T, B> & { id: W }>(lesson.conductors).filter((item) => item.board === board)
+  const boardTerminals = Object.values<TerminalSpec<B> & { id: T }>(terminals).filter((item) => item.board === board)
   const lead = new Vector3(0, 0, 1).applyEuler(new Euler(...entryRotation))
 
   function findTarget(ray: Ray) {
     let target: TerminalEntry<T> | undefined
     let closest = 0.22 ** 2
 
-    for (const id of terminalIds) {
+    for (const { id, entries } of boardTerminals) {
       for (const entry of entryIndices) {
-        const distance = ray.distanceSqToPoint(terminals[id].entries[entry])
+        const distance = ray.distanceSqToPoint(entries[entry])
         if (distance < closest) {
           closest = distance
           target = { terminal: id, entry }
@@ -199,6 +208,7 @@ export function WiringView<W extends string, T extends string>({
     }
     const target = findTarget(event.ray)
     if (target) onConnect(current.wire, target.terminal, target.entry)
+    else if (connections[current.wire]) onDisconnect(current.wire)
   }
 
   return (
@@ -242,10 +252,8 @@ export function WiringView<W extends string, T extends string>({
             </group>
           )
         })}
-        {terminalIds.map((id) => {
-          const { entries, label, labelAt, clampAt } = terminals[id]
-          const connection = Object.values<TerminalEntry<T> & { clamped: boolean } | undefined>(connections)
-            .find((item) => item?.terminal === id)
+        {boardTerminals.map(({ id, entries, label, labelAt, clampAt }) => {
+          const connection = Object.values<Connection<T> | undefined>(connections).find((item) => item?.terminal === id)
 
           return (
             <group key={id}>
@@ -277,7 +285,7 @@ export function WiringView<W extends string, T extends string>({
               })}
               <mesh position={labelAt} renderOrder={2}>
                 <planeGeometry args={[0.36, 0.27]} />
-                <meshBasicMaterial map={labelTexture(label)} transparent depthWrite={false} depthTest={false} />
+                <meshBasicMaterial map={labelTexture(label, markings)} transparent depthWrite={false} depthTest={false} />
               </mesh>
               {connection && (
                 <group position={clampAt}>

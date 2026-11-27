@@ -3,19 +3,28 @@ import { useState, type ReactNode } from 'react'
 import { Vector3 } from 'three'
 import { LessonBench, type BenchState } from '../bench/LessonBench'
 import { Studio } from '../bench/Studio'
+import { LampBlock } from './LampHardware'
 import { FrontSwitch, RearSwitch } from './SwitchHardware'
-import { switchLesson, type Terminal, type Traveler } from './lesson'
+import { switchLesson, type Terminal, type Traveler, type Wire } from './lesson'
 
-type SwitchState = BenchState<'L' | 'lamp', Terminal>
+type SwitchState = BenchState<Wire, Terminal>
 
 const frontHome = new Vector3(1.2, 1.1, 8.6)
 
-/** Wire a one-way light switch; after a passing test the rocker lights a virtual lamp. */
+/**
+ * Wire a one-way light switch and the lamp it controls. The first rocker press runs the
+ * virtual test; once it passes, the rocker lights the lamp from the position that
+ * connects L to the switched line's terminal.
+ */
 export function SwitchLesson({ heading }: { heading: ReactNode }) {
   const [traveler, setTraveler] = useState<Traveler>('1')
   const [hovered, setHovered] = useState(false)
-  // The lamp lights once the test passed and the rocker connects L to the lamp wire's terminal.
-  const isLit = ({ connections, tested }: SwitchState) => tested && connections.lamp?.terminal === traveler
+  const isLit = ({ connections, tested }: SwitchState) => tested && connections.switched?.terminal === traveler
+
+  function press({ tested, runTest }: SwitchState) {
+    setTraveler(traveler === '1' ? '2' : '1')
+    if (!tested) runTest()
+  }
 
   return (
     <LessonBench
@@ -24,12 +33,7 @@ export function SwitchLesson({ heading }: { heading: ReactNode }) {
       front={(state) => (
         <div className={hovered ? 'h-full cursor-pointer' : 'h-full'} aria-hidden="true">
           <Studio home={frontHome}>
-            <FrontSwitch
-              traveler={traveler}
-              lit={isLit(state)}
-              onToggle={() => setTraveler(traveler === '1' ? '2' : '1')}
-              onHover={setHovered}
-            />
+            <FrontSwitch traveler={traveler} lit={isLit(state)} onToggle={() => press(state)} onHover={setHovered} />
           </Studio>
         </div>
       )}
@@ -39,7 +43,7 @@ export function SwitchLesson({ heading }: { heading: ReactNode }) {
           {isLit(state) ? <span className="text-success">Lamp on</span> : 'Lamp off'}
         </>
       )}
-      rear={({ connections }) => (
+      rear={(board, { connections }) => board === 'lamp' ? <LampBlock /> : (
         // A lever stays lifted while its wire is in but not yet locked.
         <RearSwitch open={Object.values(connections).flatMap((item) => item && !item.clamped ? [item.terminal] : [])} />
       )}

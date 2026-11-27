@@ -1,5 +1,5 @@
 import { Plug } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Vector3 } from 'three'
 import { LessonBench } from '../bench/LessonBench'
 import { Studio } from '../bench/Studio'
@@ -10,14 +10,14 @@ import { outletLesson, testerReadout } from './lesson'
 const frontHome = new Vector3(1.55, 1.2, 8.6)
 
 /** Wire a Schuko outlet, then plug a digital tester into it; the screen reads the wiring live. */
-export function OutletLesson({ heading }: { heading: ReactNode }) {
+export function OutletLesson() {
   const [plugged, setPlugged] = useState(false)
   const [hovered, setHovered] = useState(false)
 
   return (
     <LessonBench
       lesson={outletLesson}
-      heading={heading}
+      title="Connect a Schuko outlet"
       onReset={() => setPlugged(false)}
       front={({ connections, runTest }) => (
         <div className={hovered ? 'h-full cursor-grab' : 'h-full'} aria-hidden="true">

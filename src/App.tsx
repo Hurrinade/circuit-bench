@@ -1,42 +1,44 @@
-import { ChevronDown, Zap } from 'lucide-react'
-import { useState } from 'react'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from './components/ui/DropdownMenu'
+import { Lightbulb, Plug } from 'lucide-react'
+import { useState, type ComponentType } from 'react'
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { OutletLesson } from './outlet/OutletLesson'
+import type { FlatView } from './plan/flats'
+import { FlatsGroup } from './plan/FlatsGroup'
 import { PlanPage } from './plan/PlanPage'
+import { AppSidebar, type NavItem } from './shell/AppSidebar'
 import { SwitchLesson } from './switch/SwitchLesson'
 
-const lessons = [
-  { id: 'outlet', title: 'Connect a Schuko outlet', Lesson: OutletLesson },
-  { id: 'switch', title: 'Wire a light switch', Lesson: SwitchLesson },
-  { id: 'plan', title: 'My flat', Lesson: PlanPage },
-] as const
+// Every lesson, grouped as the sidebar shows them. A new lesson is one entry here.
+// The Build group lists flats, which come from the account, so FlatsGroup draws it.
+const groups = [
+  {
+    label: 'Lessons',
+    items: [
+      { id: 'outlet', title: 'Schuko outlet', icon: Plug, Screen: OutletLesson },
+      { id: 'switch', title: 'Light switch', icon: Lightbulb, Screen: SwitchLesson },
+    ],
+  },
+] as const satisfies readonly { label: string; items: readonly (NavItem & { Screen: ComponentType })[] }[]
 
-type LessonId = (typeof lessons)[number]['id']
+type Lesson = (typeof groups)[number]['items'][number]
+/** What the main area shows: a lesson, or the planner with the flat picked in the sidebar. */
+type View = { screen: Lesson['id'] } | FlatView
+
+const lessons = groups.flatMap<Lesson>((group) => group.items)
 
 export function App() {
-  const [current, setCurrent] = useState<LessonId>('outlet')
-  const { id, title, Lesson } = lessons.find((lesson) => lesson.id === current) ?? lessons[0]
+  const [view, setView] = useState<View>({ screen: 'outlet' })
+  const lesson = lessons.find((item) => item.id === view.screen)
 
-  // The title opens the lesson picker.
-  const heading = (
-    <DropdownMenu>
-      <h1 className="text-lg font-semibold tracking-tight sm:text-xl">
-        <DropdownMenuTrigger className="-ml-1.5 flex min-h-10 items-center gap-2.5 rounded-md px-1.5 hover:bg-raised focus-visible:outline-2 focus-visible:outline-accent data-[state=open]:bg-raised">
-          <Zap aria-hidden="true" className="size-4.5 shrink-0 fill-accent text-accent" />
-          {title}
-          <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted" />
-        </DropdownMenuTrigger>
-      </h1>
-      <DropdownMenuContent align="start">
-        <DropdownMenuRadioGroup value={current} onValueChange={(value) => setCurrent(lessons.find((lesson) => lesson.id === value)?.id ?? current)}>
-          {lessons.map((lesson) => (
-            <DropdownMenuRadioItem key={lesson.id} value={lesson.id}>{lesson.title}</DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+  return (
+    <SidebarProvider defaultOpen={false}>
+      <AppSidebar groups={groups} current={lesson?.id ?? null} onSelect={(screen) => setView({ screen })}>
+        <FlatsGroup open={view.screen === 'plan' ? view : null} onOpen={(planId) => setView({ screen: 'plan', planId })} />
+      </AppSidebar>
+      <SidebarInset>
+        {/* A fresh key per lesson resets its wiring. The planner keys its editor by flat itself. */}
+        {view.screen === 'plan' ? <PlanPage planId={view.planId} /> : lesson && <lesson.Screen key={lesson.id} />}
+      </SidebarInset>
+    </SidebarProvider>
   )
-
-  // A fresh key per lesson resets its wiring state. The flat plan keeps its own in storage.
-  return <Lesson key={id} heading={heading} />
 }

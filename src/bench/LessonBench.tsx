@@ -1,7 +1,8 @@
 import { RotateCcw } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
-import { Button } from '../components/ui/Button'
-import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
+import { Page } from '@/shell/Page'
+import { Button } from '@/components/ui/button'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { NoticeLine, useNotice } from './Notice'
 import { StepsCard } from './StepsCard'
 import { useWiring } from './useWiring'
@@ -18,8 +19,8 @@ export type BenchState<W extends string, T extends string> = {
 
 type LessonBenchProps<W extends string, T extends string, B extends string> = {
   lesson: WiringLesson<W, T, B>
-  /** Top-left of the top bar: the lesson title and picker. */
-  heading: ReactNode
+  /** The page title. */
+  title: string
   /** Front 3D view. */
   front: (state: BenchState<W, T>) => ReactNode
   /** Short status next to the Front label. */
@@ -31,12 +32,12 @@ type LessonBenchProps<W extends string, T extends string, B extends string> = {
 }
 
 /**
- * Shared lesson screen: top bar, front and back views, wiring state and the wiring check.
+ * Shared lesson screen: page header, front and back views on panels, wiring state and the wiring check.
  * There is no test button: each lesson tests through its front device (tester, rocker).
  * Lessons with several boards get tabs above the back view.
  * Render it with a `key` per lesson so switching lessons starts fresh.
  */
-export function LessonBench<W extends string, T extends string, B extends string>({ lesson, heading, front, frontStatus, rear, onReset }: LessonBenchProps<W, T, B>) {
+export function LessonBench<W extends string, T extends string, B extends string>({ lesson, title, front, frontStatus, rear, onReset }: LessonBenchProps<W, T, B>) {
   const boards = Object.values<Board & { id: B }>(lesson.boards)
   const conductors = Object.values<Conductor<T, B> & { id: W }>(lesson.conductors)
   const [board, setBoard] = useState(boards[0].id)
@@ -80,23 +81,19 @@ export function LessonBench<W extends string, T extends string, B extends string
   }
 
   return (
-    <main className="mx-auto flex h-dvh max-w-[1480px] flex-col px-5 pt-5 pb-4 lg:px-9">
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-3">
-        <div className="mr-auto">{heading}</div>
-        <Button variant="ghost" onClick={reset}><RotateCcw className="size-4" aria-hidden="true" /> Reset</Button>
-      </header>
+    <Page title={title} actions={<Button variant="ghost" onClick={reset}><RotateCcw className="size-4" aria-hidden="true" /> Reset</Button>}>
 
       {/* On desktop the open steps card gets its own strip, so it never covers a terminal or wire. */}
-      <div className={`relative mt-3 grid min-h-0 flex-1 grid-rows-[2fr_3fr] lg:grid-cols-[2fr_3fr] lg:grid-rows-1 ${stepsOpen ? 'lg:pr-84' : ''}`}>
-        <section aria-labelledby="front-view" className="relative min-h-0 min-w-0">
+      <div className={`relative grid min-h-0 flex-1 grid-rows-[2fr_3fr] gap-2 lg:grid-cols-[2fr_3fr] lg:grid-rows-1 ${stepsOpen ? 'lg:pr-84' : ''}`}>
+        <section aria-labelledby="front-view" className="relative min-h-0 min-w-0 rounded-lg bg-viewport">
           {front(state)}
-          <div className="pointer-events-none absolute top-0 left-0 flex items-center gap-2 text-xs text-muted">
+          <div className="pointer-events-none absolute top-3 left-3.5 flex items-center gap-2 text-xs text-muted">
             <h2 id="front-view" className="font-medium text-foreground">Front</h2>
             {frontStatus(state)}
           </div>
         </section>
 
-        <section aria-labelledby="rear-view" className="relative min-h-0 min-w-0">
+        <section aria-labelledby="rear-view" className="relative min-h-0 min-w-0 rounded-lg bg-viewport">
           <WiringView
             key={board}
             lesson={lesson}
@@ -109,7 +106,7 @@ export function LessonBench<W extends string, T extends string, B extends string
             onDisconnect={wiring.disconnect}
             onToggleClamp={wiring.toggleClamp}
           />
-          <div className="pointer-events-none absolute top-0 left-0 flex items-center gap-2 text-xs text-muted">
+          <div className="pointer-events-none absolute top-3 left-3.5 flex items-center gap-2 text-xs text-muted">
             <h2 id="rear-view" className="font-medium text-foreground">Back</h2>
             {boards.length > 1 ? (
               <Tabs value={board} onValueChange={showBoard} className="pointer-events-auto">
@@ -132,8 +129,8 @@ export function LessonBench<W extends string, T extends string, B extends string
           <StepsCard lesson={lesson} open={stepsOpen} onOpenChange={setStepsOpen} />
         </div>
 
-        <NoticeLine notice={notice} className="absolute inset-x-0 bottom-0" />
+        <NoticeLine notice={notice} className="absolute inset-x-0 bottom-3" />
       </div>
-    </main>
+    </Page>
   )
 }

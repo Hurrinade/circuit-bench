@@ -1,6 +1,6 @@
 import { ListOrdered, Minus } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
-import { Button } from '../components/ui/Button'
+import { Button } from '@/components/ui/button'
 import type { Board, Conductor, WiringLesson } from './wiring'
 
 const closeStep = {

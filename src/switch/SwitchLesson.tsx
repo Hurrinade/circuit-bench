@@ -1,5 +1,5 @@
 import { Lightbulb } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Vector3 } from 'three'
 import { LessonBench, type BenchState } from '../bench/LessonBench'
 import { Studio } from '../bench/Studio'
@@ -16,7 +16,7 @@ const frontHome = new Vector3(1.2, 1.1, 8.6)
  * wiring; once it passes, the rocker lights the lamp from the position that
  * connects L to the switched line's terminal.
  */
-export function SwitchLesson({ heading }: { heading: ReactNode }) {
+export function SwitchLesson() {
   const [traveler, setTraveler] = useState<Traveler>('1')
   const [hovered, setHovered] = useState(false)
   const isLit = ({ connections, tested }: SwitchState) => tested && connections.switched?.terminal === traveler
@@ -29,7 +29,7 @@ export function SwitchLesson({ heading }: { heading: ReactNode }) {
   return (
     <LessonBench
       lesson={switchLesson}
-      heading={heading}
+      title="Wire a light switch"
       front={(state) => (
         <div className={hovered ? 'h-full cursor-pointer' : 'h-full'} aria-hidden="true">
           <Studio home={frontHome}>

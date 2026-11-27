@@ -15,6 +15,19 @@
   --color-success: #9ce3bb;
   --color-warning: #f2bb87;
   --color-lit: #f6d98a;
+  --color-ring: #a9dcff;
+
+  /* Names the shadcn components expect, mapped onto the palette above. */
+  --color-muted-foreground: #a7afbc;
+  --color-secondary: #1c2027;
+  --color-sidebar: #0b0d10;
+  --color-sidebar-foreground: #c3c9d2;
+  --color-sidebar-primary: #a9dcff;
+  --color-sidebar-primary-foreground: #111925;
+  --color-sidebar-accent: #1c2027;
+  --color-sidebar-accent-foreground: #f3f4f5;
+  --color-sidebar-border: #22262d;
+  --color-sidebar-ring: #a9dcff;
 
   /* One-shot fade for action feedback; ends hidden so it never repaints continuously. */
   --animate-notice: notice-fade 4.5s ease-in forwards;
@@ -32,6 +45,8 @@
 }
 
 @layer base {
+  /* Tailwind 4 borders default to currentColor; shadcn components expect the palette border. */
+  *, ::before, ::after { border-color: var(--color-border); }
   body { min-width: 320px; }
   button:not(:disabled) { cursor: pointer; }
   a { text-underline-offset: 0.25em; }

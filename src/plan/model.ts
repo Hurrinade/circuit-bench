@@ -1,4 +1,6 @@
-import type { Connections } from '../bench/wiring'
+import type { Infer } from 'convex/values'
+import { emptyPlan, type vPlan } from '../../convex/schema'
+import type { Connection, Connections } from '../bench/wiring'
 
 // A flat plan in grid cells of 0.5 m. Rooms snap to whole cells, devices to half cells so they can sit on walls.
 
@@ -31,14 +33,7 @@ export function formatSize(w: number, h: number) {
 
 const storageKey = 'circuit-bench:plan'
 
-function emptyPlan(): Plan {
-  return {
-    layout: { rooms: [], devices: [{ id: 'supply', kind: 'supply', label: 'Supply', x: 2, y: 2 }], cables: [] },
-    boxes: {},
-  }
-}
-
-/** The saved plan, or a fresh one with only the supply. */
+/** The browser's plan (signed out there is one flat), or a fresh one with only the supply. */
 export function loadPlan(): Plan {
   try {
     const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
@@ -51,6 +46,16 @@ export function loadPlan(): Plan {
 
 export function savePlan(plan: Plan) {
   localStorage.setItem(storageKey, JSON.stringify(plan))
+}
+
+/** The plan as the account stores it: Convex has no `undefined`, so cleared wires and boxes are dropped. */
+export function toSaved({ layout, boxes }: Plan): Infer<typeof vPlan> {
+  const wired = (connections: Connections<string, string>) =>
+    Object.fromEntries(Object.entries(connections).filter((entry): entry is [string, Connection<string>] => entry[1] !== undefined))
+  return {
+    layout,
+    boxes: Object.fromEntries(Object.entries(boxes).flatMap(([id, connections]) => connections ? [[id, wired(connections)]] : [])),
+  }
 }
 
 // Shape check for stored data; the plan is only ever written by savePlan.

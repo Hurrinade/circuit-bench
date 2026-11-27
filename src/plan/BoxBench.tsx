@@ -3,7 +3,8 @@ import { NoticeLine, useNotice } from '../bench/Notice'
 import { useWiring } from '../bench/useWiring'
 import type { Connections } from '../bench/wiring'
 import { WiringView } from '../bench/WiringView'
-import { Button } from '../components/ui/Button'
+import { Button } from '@/components/ui/button'
+import { Page } from '@/shell/Page'
 import { LampBlock } from '../switch/LampHardware'
 import { RearSwitch } from '../switch/SwitchHardware'
 import { RearOutlet } from '../outlet/OutletHardware'
@@ -46,21 +47,20 @@ export function BoxBench({ device, layout, boxes, onChange, onBack }: BoxBenchPr
   )
 
   return (
-    <main className="mx-auto flex h-dvh max-w-[1480px] flex-col px-5 pt-5 pb-4 lg:px-9">
-      <header className="flex items-center gap-2">
-        <Button variant="ghost" className="-ml-2 px-2" aria-label="Back to plan" onClick={onBack}>
-          <ChevronLeft className="size-4.5" aria-hidden="true" />
-        </Button>
-        <h1 className="mr-auto flex min-w-0 items-center gap-2 text-lg font-semibold tracking-tight sm:text-xl">
-          <button type="button" className="hidden font-normal text-muted hover:text-foreground sm:inline" onClick={onBack}>My flat</button>
-          <span aria-hidden="true" className="hidden font-normal text-muted sm:inline">/</span>
-          <span className="truncate">{device.label} {kindName[device.kind]}</span>
-        </h1>
+    <Page
+      title={<>
+        <button type="button" className="flex items-center gap-1 font-normal text-muted hover:text-foreground" onClick={onBack}>
+          <ChevronLeft className="size-4.5" aria-hidden="true" />My flat
+        </button>
+        <span aria-hidden="true" className="font-normal text-muted">/</span>
+        <span className="truncate">{device.label} {kindName[device.kind]}</span>
+      </>}
+      actions={<>
         {total > 0 && <span className={`font-mono text-xs ${done === total ? 'text-success' : 'text-warning'}`}>{done}/{total} locked</span>}
         <Button variant="ghost" onClick={() => onChange({})}><RotateCcw className="size-4" aria-hidden="true" /> Reset</Button>
-      </header>
-
-      <section aria-label="Back of the box" className="relative mt-3 min-h-0 flex-1">
+      </>}
+    >
+      <section aria-label="Back of the box" className="relative min-h-0 flex-1 rounded-lg bg-viewport">
         <WiringView
           lesson={lesson}
           board="box"
@@ -73,10 +73,10 @@ export function BoxBench({ device, layout, boxes, onChange, onBack }: BoxBenchPr
           onToggleClamp={wiring.toggleClamp}
         />
         {total === 0 && (
-          <p className="absolute inset-x-0 top-0 text-center text-sm text-muted">Draw a cable to {device.label} on the plan to bring wires into this box.</p>
+          <p className="absolute inset-x-0 top-3 text-center text-sm text-muted">Draw a cable to {device.label} on the plan to bring wires into this box.</p>
         )}
-        <NoticeLine notice={notice} className="absolute inset-x-0 bottom-0" />
+        <NoticeLine notice={notice} className="absolute inset-x-0 bottom-3" />
       </section>
-    </main>
+    </Page>
   )
 }

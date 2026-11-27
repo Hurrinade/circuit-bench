@@ -1,33 +1,78 @@
-import { Undo2 } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { useMutation, useQuery } from 'convex/react'
+import { CircleQuestionMark, Undo2 } from 'lucide-react'
+import { useId, useState } from 'react'
+import { api } from '../../convex/_generated/api'
+import type { Id } from '../../convex/_generated/dataModel'
 import { NoticeLine, useNotice } from '../bench/Notice'
-import { Button } from '../components/ui/Button'
-import { Switch } from '../components/ui/Switch'
-import { Tabs, TabsList, TabsTrigger } from '../components/ui/Tabs'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
+import { Page } from '@/shell/Page'
 import { boxProgress, hasBox } from './box'
 import { BoxBench } from './BoxBench'
 import { runCircuit } from './circuit'
 import { DeviceList } from './DeviceList'
-import { loadPlan, savePlan, type Device, type Layout, type Plan } from './model'
+import { firstFlatName, openFlat, useFlats } from './flats'
+import { loadPlan, savePlan, toSaved, type Device, type Layout, type Plan } from './model'
 import { PlanCanvas, type Tool } from './PlanCanvas'
 
-const hints: Record<Tool, string> = {
-  select: 'Click a device to wire it · drag to select · middle-drag to pan · scroll to zoom',
-  room: 'Drag on the grid to draw a room',
-  cable: 'Drag from one device to another',
-  lamp: 'Click the plan to place a lamp',
-  switch: 'Click the plan to place a switch',
-  outlet: 'Click the plan to place an outlet',
+// How each dock tool and the power switch work, listed in the help dialog.
+const controls = [
+  { name: 'Select', how: 'Click a device to wire its box. Drag to select, middle-drag to pan, scroll or pinch to zoom, double click to fit.' },
+  { name: 'Room', how: 'Drag on the grid to draw a room.' },
+  { name: 'Lamp, Switch, Outlet', how: 'Pick one, then click the plan to place it.' },
+  { name: 'Cable', how: 'Drag from one device to another.' },
+  { name: 'Power', how: 'Click a switch to flip it. Turn the power off to edit.' },
+]
+
+/**
+ * Plan your own flat. Signed in, the account holds several and `planId` picks one (null or a
+ * deleted id shows the newest); signed out, the browser holds a single flat. A first sign-up
+ * starts the account from the browser's flat, so nothing drawn is lost.
+ */
+export function PlanPage({ planId }: { planId: Id<'plans'> | null }) {
+  const flats = useFlats()
+  const flat = flats ? openFlat(flats, planId) : undefined
+  const saved = useQuery(api.plans.get, flat ? { id: flat._id } : 'skip')
+  const save = useMutation(api.plans.save)
+  const create = useMutation(api.plans.create)
+
+  if (flats === null) {
+    return <PlanEditor key="browser" title={firstFlatName} savesTo="browser" initial={loadPlan()} onSave={async (plan) => savePlan(plan)} />
+  }
+  // Only accounts from before multiple flats get here; the sidebar keeps at least one otherwise.
+  if (flats?.length === 0) {
+    return (
+      <Page title={firstFlatName}>
+        <div className="m-auto grid justify-items-center gap-3 text-sm text-muted">
+          <p>No flats in this account yet.</p>
+          <Button onClick={() => void create({ name: firstFlatName })}>Start a flat</Button>
+        </div>
+      </Page>
+    )
+  }
+  if (!flat || !saved) {
+    return (
+      <Page title={flat?.name ?? firstFlatName}>
+        <p className="m-auto text-sm text-muted">Loading plan</p>
+      </Page>
+    )
+  }
+  // Keyed by flat, so switching flats remounts the editor with that flat's plan.
+  return <PlanEditor key={flat._id} title={flat.name} savesTo="account" initial={saved} onSave={(plan) => save({ id: flat._id, plan: toSaved(plan) })} />
 }
 
 /**
- * Plan your own flat: draw rooms, place lamps, switches and outlets, cable them, then wire
- * each box from the back. With the power on the plan runs the real circuit: switches flip,
- * lamps light and outlets read like a plug-in tester. A fault trips the power off.
- * The plan is saved in this browser; undo covers layout edits, not box wiring.
+ * Draw rooms, place lamps, switches and outlets, cable them, then wire each box from the back.
+ * With the power on the plan runs the real circuit: switches flip, lamps light and outlets read
+ * like a plug-in tester. A fault trips the power off. Every edit is saved through `onSave`, and
+ * the header shows the flat's `title` and where it saves (`savesTo`). Undo covers layout edits, not box wiring.
  */
-export function PlanPage({ heading }: { heading: ReactNode }) {
-  const [plan, setPlan] = useState<Plan>(loadPlan)
+function PlanEditor({ title, savesTo, initial, onSave }: { title: string; savesTo: 'account' | 'browser'; initial: Plan; onSave: (plan: Plan) => Promise<unknown> }) {
+  const [plan, setPlan] = useState(initial)
   const [history, setHistory] = useState<Layout[]>([])
   const [tool, setTool] = useState<Tool>('select')
   const [openId, setOpenId] = useState<string | null>(null)
@@ -49,7 +94,7 @@ export function PlanPage({ heading }: { heading: ReactNode }) {
 
   function save(next: Plan) {
     setPlan(next)
-    savePlan(next)
+    onSave(next).catch(() => notify('Could not save the last change. Check your connection.'))
   }
 
   function edit(next: Layout) {
@@ -120,10 +165,9 @@ export function PlanPage({ heading }: { heading: ReactNode }) {
   }
 
   return (
-    <main className="mx-auto flex h-dvh max-w-[1480px] flex-col px-5 pt-5 pb-4 lg:px-9">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-3">
-        <div className="mr-auto">{heading}</div>
-        <span className="hidden font-mono text-xs text-muted xl:inline">{power ? 'Click a switch to flip it · turn the power off to edit' : hints[tool]}</span>
+    <Page
+      title={<span className="truncate">{title}</span>}
+      actions={<>
         {boxed.length > 0 && <span className="font-mono text-xs">{wired}/{boxed.length} wired</span>}
         <Button variant="ghost" className="px-2.5" aria-label="Undo" disabled={power || history.length === 0} onClick={undo}>
           <Undo2 className="size-4" aria-hidden="true" />
@@ -132,17 +176,19 @@ export function PlanPage({ heading }: { heading: ReactNode }) {
           <label htmlFor={powerId} className="text-sm text-muted">Power</label>
           <Switch id={powerId} checked={power} onCheckedChange={switchPower} />
         </div>
-      </header>
-
-      <Tabs value={panel} onValueChange={setPanel} className="mt-4 lg:hidden">
+        <SaveDot savesTo={savesTo} />
+        <PlanHelp />
+      </>}
+    >
+      <Tabs value={panel} onValueChange={setPanel} className="mb-3 lg:hidden">
         <TabsList aria-label="View">
           <TabsTrigger value="plan">Plan</TabsTrigger>
           <TabsTrigger value="devices">Devices</TabsTrigger>
         </TabsList>
       </Tabs>
 
-      <div className="mt-3 grid min-h-0 flex-1 lg:grid-cols-[13rem_1fr] lg:gap-6">
-        <aside aria-label="Devices" className={`min-h-0 overflow-y-auto lg:block ${panel === 'devices' ? '' : 'hidden'}`}>
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[13rem_1fr] lg:gap-6">
+        <aside aria-label="Devices" className={`-mx-1.5 min-h-0 overflow-y-auto px-1.5 lg:block ${panel === 'devices' ? '' : 'hidden'}`}>
           <DeviceList
             layout={layout}
             boxes={boxes}
@@ -167,6 +213,45 @@ export function PlanPage({ heading }: { heading: ReactNode }) {
         </section>
       </div>
       <NoticeLine notice={notice} className="mt-2 min-h-5" />
-    </main>
+    </Page>
+  )
+}
+
+/** Where edits are saved, as a coloured dot; hover or focus it for the words. */
+function SaveDot({ savesTo }: { savesTo: 'account' | 'browser' }) {
+  const label = savesTo === 'account' ? 'Saved to account' : 'Saved in this browser only. Sign in from the sidebar to save it to an account.'
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span role="img" aria-label={label} tabIndex={0} className="flex size-6 items-center justify-center rounded-md focus-visible:outline-2 focus-visible:outline-accent">
+          <span className={cn('size-2 rounded-full', savesTo === 'account' ? 'bg-success' : 'bg-warning')} />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64">{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/** The "?" button: a dialog explaining the dock tools and the power switch. */
+function PlanHelp() {
+  return (
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button variant="ghost" className="px-2.5" aria-label="How to use the planner">
+          <CircleQuestionMark className="size-4" aria-hidden="true" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>How to use the planner</DialogTitle>
+        <dl className="mt-4 grid gap-3 text-sm">
+          {controls.map(({ name, how }) => (
+            <div key={name}>
+              <dt className="font-medium">{name}</dt>
+              <dd className="text-muted">{how}</dd>
+            </div>
+          ))}
+        </dl>
+      </DialogContent>
+    </Dialog>
   )
 }

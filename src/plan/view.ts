@@ -6,19 +6,21 @@ export type View = { x: number; y: number; w: number; h: number }
 // Zoom limits, as the visible width in cells.
 const minWidth = 6
 const maxWidth = planSize.w + 20
-// The fitted view never gets smaller than this, so a lone supply does not fill the screen.
-const minFit = { w: 24, h: 16 }
 const margin = 2.5
 
 /** Everything drawn plus a margin, kept inside the grid where it fits. */
-export function fitView({ rooms, devices }: Layout): View {
-  const xs = [...rooms.flatMap((room) => [room.x, room.x + room.w]), ...devices.map((device) => device.x)]
-  const ys = [...rooms.flatMap((room) => [room.y, room.y + room.h]), ...devices.map((device) => device.y)]
+export function fitView({ rooms, devices, cables }: Layout, aspect = 1.5): View {
+  const minFit = aspect < 1 ? { w: 16, h: 20 } : { w: 24, h: 16 }
+  const points = [...devices, ...cables.flatMap(cable => cable.via ?? [])]
+  const xs = [...rooms.flatMap((room) => [room.x, room.x + room.w]), ...points.map((device) => device.x)]
+  const ys = [...rooms.flatMap((room) => [room.y, room.y + room.h]), ...points.map((device) => device.y)]
   if (xs.length === 0) return { x: -0.5, y: -0.5, ...minFit }
   const left = Math.min(...xs) - margin
   const top = Math.min(...ys) - margin
-  const w = Math.max(Math.max(...xs) + margin - left, minFit.w)
-  const h = Math.max(Math.max(...ys) + margin - top, minFit.h)
+  const width = Math.max(Math.max(...xs) + margin - left, minFit.w)
+  const height = Math.max(Math.max(...ys) + margin - top, minFit.h)
+  const w = Math.max(width, Math.min(planSize.w, height * aspect))
+  const h = Math.max(height, Math.min(planSize.h, width / aspect))
   const center = { x: (left + Math.max(...xs) + margin) / 2, y: (top + Math.max(...ys) + margin) / 2 }
   return { x: inside(center.x - w / 2, w, planSize.w), y: inside(center.y - h / 2, h, planSize.h), w, h }
 }

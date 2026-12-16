@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 // shadcn/ui Tabs, styled as underlined text. Trimmed to the parts this app uses.
 
 export const Tabs = TabsPrimitive.Root
+export const TabsContent = TabsPrimitive.Content
 
 export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
   return <TabsPrimitive.List className={cn('flex items-center gap-3.5', className)} {...props} />

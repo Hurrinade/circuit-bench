@@ -1,33 +1,61 @@
-import { useConvexAuth, useQuery } from 'convex/react'
+import { useConvexAuth, useMutation, useQuery } from 'convex/react'
 import type { FunctionReturnType } from 'convex/server'
+import { useState } from 'react'
 import { api } from '../../convex/_generated/api'
-import type { Id } from '../../convex/_generated/dataModel'
+import { firstLocalId } from './model'
 
-/** A flat as the sidebar lists it: id, name and last save, no plan. */
-export type Flat = FunctionReturnType<typeof api.plans.list>[number]
+type LocalPlace = { _id: string; name: string; local: true }
+export type Flat = LocalPlace | (FunctionReturnType<typeof api.plans.list>[number] & { local?: false })
+export type FlatView = { screen: 'plan'; planId: string | null }
+export const firstFlatName = 'My house'
+const directory = 'circuit-bench:places'
 
-/** The planner screen. `planId` is the flat picked in the sidebar; null means the browser's flat, or the account's newest. */
-export type FlatView = { screen: 'plan'; planId: Id<'plans'> | null }
+export function localPlaces(): LocalPlace[] {
+  const saved = localStorage.getItem(directory)
+  if (saved === null) return [{ _id: firstLocalId, name: firstFlatName, local: true }]
+  const list: unknown = JSON.parse(saved)
+  if (!Array.isArray(list) || !list.every((item: unknown): item is LocalPlace =>
+    !!item && typeof item === 'object' && 'local' in item && item.local === true &&
+    '_id' in item && typeof item._id === 'string' && item._id.startsWith(firstLocalId) &&
+    'name' in item && typeof item.name === 'string')) throw new Error('Unreadable place list')
+  return list
+}
 
-/** Name of an account's first flat and of the browser's only one. */
-export const firstFlatName = 'My flat'
-
-/** The signed-in user's flats, newest first: undefined while loading, null when signed out. */
-export function useFlats() {
+/** The local index only stores names. Each place has its own plan key. */
+export function usePlaces() {
   const { isLoading, isAuthenticated } = useConvexAuth()
-  const flats = useQuery(api.plans.list, isAuthenticated ? {} : 'skip')
-  if (isLoading) return undefined
-  return isAuthenticated ? flats : null
+  const account = useQuery(api.plans.list, isAuthenticated ? {} : 'skip')
+  const create = useMutation(api.plans.create)
+  const remove = useMutation(api.plans.remove)
+  const rename = useMutation(api.plans.rename)
+  const [local, setLocal] = useState(() => {
+    try { return localPlaces() } catch { return null }
+  })
+  const list: Flat[] | undefined | null = isLoading ? undefined : isAuthenticated ? account : local
+
+  function update(next: LocalPlace[]) {
+    localStorage.setItem(directory, JSON.stringify(next))
+    setLocal(next)
+  }
+
+  return {
+    list,
+    async create(name: string) {
+      if (isAuthenticated) return create({ name })
+      const _id = firstLocalId + ':' + crypto.randomUUID()
+      update([{ _id, name, local: true }, ...localPlaces()])
+      return _id
+    },
+    async rename(place: Flat, name: string) {
+      if (!place.local) return rename({ id: place._id, name })
+      update(localPlaces().map(p => p._id === place._id ? { ...p, name } : p))
+    },
+    async remove(place: Flat) {
+      if (!place.local) return remove({ id: place._id })
+      update(localPlaces().filter(p => p._id !== place._id))
+      localStorage.removeItem(place._id)
+    },
+  }
 }
 
-/** The flat the planner shows for a picked id: that one, or the newest when it is gone or none was picked. */
-export function openFlat(flats: readonly Flat[], planId: Id<'plans'> | null): Flat | undefined {
-  return flats.find((flat) => flat._id === planId) ?? flats[0]
-}
-
-/** "My flat" for the first, then "Flat N" numbered past both the count and every existing "Flat N". */
-export function nextFlatName(flats: readonly Flat[]) {
-  if (flats.length === 0) return firstFlatName
-  const numbers = flats.map((flat) => Number(/^Flat (\d+)$/.exec(flat.name)?.[1] ?? 0))
-  return `Flat ${Math.max(flats.length, ...numbers) + 1}`
-}
+export type Places = ReturnType<typeof usePlaces>

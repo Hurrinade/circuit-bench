@@ -1,15 +1,18 @@
-import { Cable as CableIcon, MousePointer2, Square } from 'lucide-react'
+import { Cable as CableIcon, MousePointer2, Square, Hand, Scan, Plus, Minus, CircuitBoard, Waypoints, Trash2, X } from 'lucide-react'
 import { useCallback, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { boxProgress } from './box'
 import type { CircuitResult } from './circuit'
 import { DeviceSymbol } from './DeviceSymbol'
-import { cablePath, formatSize, kindName, nextLabel, placeable, planSize, roomAt, type Boxes, type Device, type Layout, type PlaceableKind, type Point } from './model'
+import { Button } from '@/components/ui/button'
+import { cablePath, hasRun, route, type Circuit } from './routes'
+import { cablesOf, type Cable, formatSize, kindName, nextLabel, placeable, planSize, roomAt, type Boxes, type Device, type Layout, type PlaceableKind, type Point } from './model'
 import { fitView, zoomAt, type View } from './view'
 
-export type Tool = 'select' | 'room' | 'cable' | PlaceableKind
+export type Tool = 'select' | 'pan' | 'room' | 'cable' | PlaceableKind
 
 type Gesture =
-  | { kind: 'room'; start: Point; end: Point }
+  | { kind: 'room'; start: Point; end: Point; resize?: string }
+  | { kind: 'bend'; cable: Cable; index: number; at: Point }
   /** Dragging the selection. `delta` snaps to `step` (whole cells once a room moves) and stays inside `range`; `pressed` is the device under the press. */
   | { kind: 'move'; ids: ReadonlySet<string>; pressed: Device | undefined; start: Point; delta: Point; step: number; range: Range; startX: number; startY: number; moved: boolean }
   /** Selection box over empty space; a press without movement selects at `start`. */
@@ -29,10 +32,11 @@ const noSelection: ReadonlySet<string> = new Set()
 
 const tools: { id: Tool; label: string; icon: ReactNode }[] = [
   { id: 'select', label: 'Select', icon: <MousePointer2 className="size-5" aria-hidden="true" /> },
+  { id: 'pan', label: 'Pan', icon: <Hand className="size-5" /> },
   { id: 'room', label: 'Room', icon: <Square className="size-5" aria-hidden="true" /> },
   ...placeable.map((kind) => ({
     id: kind,
-    label: kindName[kind].replace(/^./, (first) => first.toUpperCase()),
+    label: kind === 'junction' ? 'Junction' : kindName[kind].replace(/^./, (first) => first.toUpperCase()),
     icon: (
       <svg viewBox="-0.6 -0.6 1.2 1.2" className="size-5.5 fill-none stroke-current" aria-hidden="true">
         <DeviceSymbol kind={kind} />
@@ -42,7 +46,7 @@ const tools: { id: Tool; label: string; icon: ReactNode }[] = [
   { id: 'cable', label: 'Cable', icon: <CableIcon className="size-5" aria-hidden="true" /> },
 ]
 
-const cursors: Record<Tool, string> = { select: 'cursor-default', room: 'cursor-crosshair', cable: 'cursor-crosshair', lamp: 'cursor-copy', switch: 'cursor-copy', outlet: 'cursor-copy' }
+const cursors: Record<Tool, string> = { select: 'cursor-default', pan: 'cursor-grab', junction: 'cursor-copy', room: 'cursor-crosshair', cable: 'cursor-crosshair', lamp: 'cursor-copy', switch: 'cursor-copy', outlet: 'cursor-copy' }
 
 const snap = (value: number, step: number, max: number) => Math.min(max, Math.max(0, Math.round(value / step) * step))
 const snapPoint = ({ x, y }: Point, step: number) => ({ x: snap(x, step, planSize.w), y: snap(y, step, planSize.h) })
@@ -62,6 +66,12 @@ function segmentDistance(p: Point, a: Point, b: Point) {
 
 type PlanCanvasProps = {
   layout: Layout
+  trace?: Circuit
+  preview?: Cable[]
+  readOnly?: boolean
+  onConnect?: () => void
+  onBoard?: () => void
+  hint?: string
   boxes: Boxes
   tool: Tool
   onTool: (tool: Tool) => void
@@ -83,20 +93,36 @@ type PlanCanvasProps = {
  * anywhere, two fingers, or a drag on empty space with the power on) or zooms (wheel, trackpad or
  * pinch); a double click fits it again.
  */
-export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onChange, onPress }: PlanCanvasProps) {
+export function PlanCanvas({ layout, trace, preview, readOnly, onConnect, onBoard, hint, boxes, tool, onTool, live, highlighted, onChange, onPress }: PlanCanvasProps) {
+  const locked = !!live || !!readOnly || !!preview
   const svg = useRef<SVGSVGElement>(null)
   // A drag from the dock ends in a click on the dock button; this swallows it.
   const swallowClick = useRef(false)
   const [gesture, setGesture] = useState<Gesture | null>(null)
+  const [draft, setDraft] = useState<{ from: string; via: Point[]; editing?: Cable } | null>(null)
+  const [cursor, setCursor] = useState<Point | null>(null)
+  const [problem, setProblem] = useState('')
   // Ids of the selected rooms, cables and devices.
   const [selection, setSelection] = useState(noSelection)
   const devices = new Map(layout.devices.map((device) => [device.id, device]))
+  function choose(next: Tool) {
+    setProblem('')
+    setDraft(null)
+    setCursor(null)
+    setSelection(noSelection)
+    onTool(next)
+  }
+
   const isEmpty = layout.rooms.length === 0 && layout.devices.length <= 1
   // Null while the view follows the drawing; set once the user pans or zooms.
   const [manualView, setManualView] = useState<View | null>(null)
   // Client positions of the pointers down on the plan, for pinch zoom.
   const pointers = useRef(new Map<number, { x: number; y: number }>())
-  const view = manualView ?? fitView(layout)
+  const [size, setSize] = useState({ width: 720, height: 480 })
+  const view = manualView ?? fitView(layout, size.width / size.height)
+  const pixels = Math.min(size.width / view.w, size.height / view.h)
+  const symbolScale = Math.min(1.6, Math.max(1, 21 / pixels))
+  const labelScale = Math.min(1.6, Math.max(1, 22 / pixels))
 
   // Wheel and trackpad pinch zoom. Attached natively because React wheel listeners are passive
   // and could not stop the browser zooming the whole page. The SVG's own viewBox is the current view.
@@ -112,7 +138,14 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
       setManualView(zoomAt({ x, y, w: width, h: height }, anchor, Math.exp(event.deltaY * (event.ctrlKey ? 0.01 : 0.0015))))
     }
     element.addEventListener('wheel', zoom, { passive: false })
-    return () => element.removeEventListener('wheel', zoom)
+    const observer = new ResizeObserver(([{ contentRect: { width, height } }]) => {
+      if (width && height) setSize({ width, height })
+    })
+    observer.observe(element)
+    return () => {
+      observer.disconnect()
+      element.removeEventListener('wheel', zoom)
+    }
   }, [])
 
   /** Client position to plan cells, or null when it is outside the grid. */
@@ -184,7 +217,7 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
 
   function deviceAt(point: Point) {
     let closest: Device | undefined
-    let best = 0.6
+    let best = Math.max(0.6, 12 / cellPx())
     for (const device of layout.devices) {
       const distance = Math.hypot(device.x - point.x, device.y - point.y)
       if (distance < best) {
@@ -196,18 +229,18 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
   }
 
   function cableAt(point: Point) {
-    return layout.cables.find(({ from, to }) => {
+    return layout.cables.find(({ from, to, via }) => {
       const a = devices.get(from)
       const b = devices.get(to)
       if (!a || !b) return false
-      const corner = { x: b.x, y: a.y }
-      return Math.min(segmentDistance(point, a, corner), segmentDistance(point, corner, b)) < 0.3
+      const path = route(a, b, via)
+      return path.some((p, i) => i > 0 && segmentDistance(point, path[i - 1], p) < Math.max(0.3, 7 / pixels))
     })
   }
 
   function place(kind: PlaceableKind, point: Point) {
     const at = snapPoint(point, 0.5)
-    if (deviceAt(at)) return
+    if (layout.devices.some(d => Math.hypot(d.x - at.x, d.y - at.y) < 0.6)) return setProblem('Move away from the existing device.')
     onChange({ ...layout, devices: [...layout.devices, { id: crypto.randomUUID(), kind, label: nextLabel(layout.devices, kind), ...at }] })
   }
 
@@ -229,13 +262,25 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
     const point = toCells(event.clientX, event.clientY)
     if (!point) return
     const device = deviceAt(point)
-    if (live) {
-      if (device) onPress(device)
+    if (locked) {
+      if (device && live) onPress(device)
       else startPan(event)
       return
     }
 
+    if (tool === 'pan') return startPan(event)
+    setProblem('')
     if (tool === 'select') {
+      const near = (p: Point) => Math.hypot(p.x - point.x, p.y - point.y) < Math.max(0.4, 10 / cellPx())
+      if (room && near({ x: room.x + room.w, y: room.y + room.h })) {
+        setGesture({ kind: 'room', start: room, end: { x: room.x + room.w, y: room.y + room.h }, resize: room.id })
+        return
+      }
+      const index = single?.via?.findIndex(near) ?? -1
+      if (single?.via && index >= 0) {
+        setGesture({ kind: 'bend', cable: single, index, at: single.via[index] })
+        return
+      }
       if (device) startMove(event, selection.has(device.id) ? selection : new Set([device.id]), point, device)
       else if (onSelection(point)) startMove(event, selection, point, undefined)
       else setGesture({ kind: 'marquee', start: point, end: point, startX: event.clientX, startY: event.clientY, moved: false })
@@ -250,9 +295,8 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
       return
     }
     if (tool === 'cable') {
-      if (!device) return
-      event.currentTarget.setPointerCapture(event.pointerId)
-      setGesture({ kind: 'cable', from: device.id, at: point })
+      const from = draft?.from ?? device?.id
+      if (from) setGesture({ kind: 'cable', from, at: point })
       return
     }
     place(tool, point)
@@ -261,6 +305,10 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
 
   function handleMove(event: PointerEvent<SVGSVGElement>) {
     if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (!gesture && draft && event.pointerType === 'mouse') {
+      const at = toPlan(event)
+      setCursor(at && snapPoint(at, 0.5))
+    }
     if (!gesture || gesture.kind === 'place') return
     if (gesture.kind === 'pan') {
       const dx = event.clientX - gesture.startX
@@ -295,6 +343,7 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
     }
     const point = toPlan(event)
     if (!point) return
+    if (gesture.kind === 'bend') setGesture({ ...gesture, at: snapPoint(point, 0.5) })
     if (gesture.kind === 'room') setGesture({ ...gesture, end: snapPoint(point, 1) })
     if (gesture.kind === 'cable') setGesture({ ...gesture, at: point })
   }
@@ -322,20 +371,54 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
       const shift = <T extends Point & { id: string }>(item: T): T => ids.has(item.id) ? { ...item, x: item.x + delta.x, y: item.y + delta.y } : item
       const moved = layout.devices.filter((device) => ids.has(device.id)).map(shift)
       const blocked = layout.devices.some((other) => !ids.has(other.id) && moved.some((device) => device.x === other.x && device.y === other.y))
-      if (!blocked) onChange({ ...layout, rooms: layout.rooms.map(shift), devices: layout.devices.map(shift) })
+      if (!blocked) {
+        const cables = layout.cables.map(c => {
+          if (!c.via || !ids.has(c.from) || !ids.has(c.to)) return c
+          return { ...c, via: c.via.map(p => snapPoint({ x: p.x + delta.x, y: p.y + delta.y }, 0.5)) }
+        })
+        onChange({ rooms: layout.rooms.map(shift), devices: layout.devices.map(shift), cables })
+      }
+      return
+    }
+    if (gesture.kind === 'bend') {
+      onChange({ ...layout, cables: layout.cables.map(c => c === gesture.cable ? { ...c, via: movedBends(c) } : c) })
       return
     }
     if (gesture.kind === 'room') {
       const { x, y, w, h } = spanned(gesture.start, gesture.end)
       if (w < 1 || h < 1) return
+      if (gesture.resize) {
+        onChange({ ...layout, rooms: layout.rooms.map(r => r.id === gesture.resize ? { ...r, x, y, w, h } : r) })
+        return
+      }
       onChange({ ...layout, rooms: [...layout.rooms, { id: crypto.randomUUID(), name: `Room ${layout.rooms.length + 1}`, x, y, w, h }] })
       return
     }
     const target = point && deviceAt(point)
     const from = devices.get(gesture.from)
-    if (!target || !from || target.id === from.id) return
-    const exists = layout.cables.some((cable) => (cable.from === from.id && cable.to === target.id) || (cable.from === target.id && cable.to === from.id))
-    if (!exists) onChange({ ...layout, cables: [...layout.cables, { id: crypto.randomUUID(), from: from.id, to: target.id }] })
+    if (!from || !point) return
+    setCursor(null)
+    const via = draft?.via ?? []
+    if (!target || target === from) {
+      setDraft({ ...draft, from: from.id, via: target ? via : [...via, snapPoint(point, 0.5)] })
+      return
+    }
+    const editing = draft?.editing
+    if (editing && editing.to !== target.id) {
+      setProblem('Finish at ' + devices.get(editing.to)?.label + ' to keep both ends connected.')
+      return
+    }
+    if (!editing && hasRun(layout, from.id, target.id)) {
+      setProblem('Already connected. Select the cable to change its path.')
+      return
+    }
+    if (!editing && [from, target].some(d => d.kind === 'junction' && cablesOf(layout, d.id).length >= 3)) {
+      setProblem('This junction has room for three cables. Add another junction.')
+      return
+    }
+    const cable = { id: editing?.id ?? crypto.randomUUID(), from: from.id, to: target.id, ...via.length && { via } }
+    onChange({ ...layout, cables: editing ? layout.cables.map(c => c === editing ? cable : c) : [...layout.cables, cable] })
+    choose('select')
   }
 
   function dockDown(kind: PlaceableKind, event: PointerEvent<HTMLButtonElement>) {
@@ -357,7 +440,7 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
     setGesture(null)
     if (!gesture.moved) return
     swallowClick.current = true
-    if (gesture.at) place(gesture.device, gesture.at)
+    if (gesture.at) { place(gesture.device, gesture.at); choose('select') }
   }
 
   // The selection split by kind. The supply is part of every plan, so it moves but never deletes.
@@ -379,56 +462,98 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
     })
   }
 
-  // Where the selection shows its delete button.
-  function deleteSpot(): Point | null {
-    if (deletable === 0) return null
-    const [room] = picked.rooms
-    if (room && deletable === 1) return { x: room.x + room.w - 0.5, y: room.y + 0.5 }
-    const [cable] = picked.cables
-    const a = cable && devices.get(cable.from)
-    const b = cable && devices.get(cable.to)
-    if (a && b && deletable === 1) {
-      // The bend, unless it sits on a device; then the middle of the straight run.
-      return a.x !== b.x && a.y !== b.y ? { x: b.x, y: a.y } : { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
-    }
-    // Otherwise just outside the top right of everything selected.
-    const ends = picked.cables.flatMap((item) => [devices.get(item.from), devices.get(item.to)]).filter((device) => device !== undefined)
-    const points = [...[...picked.devices, ...ends].map(({ x, y }) => ({ x: x + 0.5, y: y - 0.5 })), ...picked.rooms.map((item) => ({ x: item.x + item.w, y: item.y }))]
-    return { x: Math.max(...points.map((point) => point.x)) + 0.4, y: Math.min(...points.map((point) => point.y)) - 0.4 }
-  }
-
   // Items of the selection follow the pointer while it is dragged.
   const dragging = gesture?.kind === 'move' && gesture.moved ? gesture : null
   const position = <T extends Point & { id: string }>(item: T): Point =>
     dragging?.ids.has(item.id) ? { x: item.x + dragging.delta.x, y: item.y + dragging.delta.y } : item
-  const spot = live ? null : deleteSpot()
   // With the power on nothing is selectable, so nothing shows as selected.
-  const selected = live ? noSelection : selection
+  const selected = locked ? noSelection : selection
   const roomDraft = gesture?.kind === 'room' ? spanned(gesture.start, gesture.end) : null
   const marquee = gesture?.kind === 'marquee' && gesture.moved ? spanned(gesture.start, gesture.end) : null
-  const cableStart = gesture?.kind === 'cable' ? devices.get(gesture.from) : undefined
+  const cableStart = gesture?.kind === 'cable' ? devices.get(gesture.from) : draft && devices.get(draft.from)
+  const single = !locked && deletable === 1 ? picked.cables[0] : undefined
+  const room = !locked && deletable === 1 ? picked.rooms[0] : undefined
+  function movedBends(c: Cable) {
+    if (gesture?.kind === 'bend' && gesture.cable === c) return c.via?.map((p, i) => i === gesture.index ? gesture.at : p)
+    if (dragging?.ids.has(c.from) && dragging.ids.has(c.to)) return c.via?.map(p => snapPoint({ x: p.x + dragging.delta.x, y: p.y + dragging.delta.y }, 0.5))
+    return c.via
+  }
+  const destination = draft?.editing && devices.get(draft.editing.to)
+  const selectHint = room ? 'Drag the corner to resize. Rename the room in Explorer.'
+    : single ? 'Drag a marked bend or choose Reroute to redraw this cable.'
+    : 'Tap a device to open it. Drag to move or box-select.'
+  const center = { x: view.x + view.w / 2, y: view.y + view.h / 2 }
+  const hints: Record<Tool, string> = {
+    select: selectHint,
+    room: 'Drag opposite corners. Each grid cell is 0.5 m.',
+    pan: 'Drag to move the plan. Scroll or pinch to zoom.',
+    cable: draft ? 'Tap to add bends. Finish at ' + (destination?.label ?? 'another device') + '.' : 'Drag between devices or tap the first device to start a route.',
+    lamp: 'Tap to place a lamp.', switch: 'Tap to place a switch.', outlet: 'Tap to place a socket.',
+    junction: 'Tap to place a junction box with three cable entries.',
+  }
+
+  const guidance = live ? 'Simulation only · Tap a switch or open the board.'
+    : tool === 'select' && isEmpty ? 'Choose Room and drag on the grid to start.' : hints[tool]
 
   return (
-    <div className="relative h-full">
+    <div className="@container flex h-full flex-col">
+      {!locked && (
+        <div role="toolbar" aria-label="Plan tools" className="grid grid-cols-5 justify-center gap-0.5 border-b border-border bg-surface p-1 @min-[35rem]:flex">
+          {tools.map(({ id, label, icon }) => {
+            const device = placeable.find((kind) => kind === id)
+            return (
+              <Button variant="ghost"
+                key={id}
+                type="button"
+                aria-label={label}
+                aria-pressed={tool === id}
+                className={`min-h-12 touch-none flex-col gap-0.5 px-0 text-[11px] @min-[35rem]:w-13 ${tool === id ? 'bg-accent/15 text-accent' : ''}`}
+                onClick={() => {
+                  if (swallowClick.current) swallowClick.current = false
+                  else choose(id)
+                }}
+                onPointerDown={device && ((event) => dockDown(device, event))}
+                onPointerMove={device && dockMove}
+                onPointerUp={device && dockUp}
+                onPointerCancel={device && (() => setGesture(null))}
+              >
+                {icon}
+                <span>{label}</span>
+              </Button>
+            )
+          })}
+          {onBoard && <Button variant="ghost" className="min-h-12 flex-col gap-0.5 px-0 text-[11px] @min-[35rem]:w-13" onClick={onBoard}><CircuitBoard className="size-5" />Board</Button>}
+          {onConnect && <Button variant="ghost" className="min-h-12 flex-col gap-0.5 px-0 text-[11px] @min-[35rem]:w-13" onClick={() => { choose('select'); onConnect() }}><Waypoints className="size-5" />Connect</Button>}
+        </div>
+      )}
+
+      <div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted">
+        <span className="truncate pl-1">{trace ? trace.name + ' · ' + trace.devices.map(d => d.label).join(' / ') : 'Grid · 0.5 m'}</span>
+        <div className="flex items-center">
+          <Button size="icon" variant="ghost" aria-label="Zoom out" onClick={() => setManualView(zoomAt(view, center, 1.25))}><Minus className="size-4" /></Button>
+          <Button size="icon" variant="ghost" aria-label="Zoom in" onClick={() => setManualView(zoomAt(view, center, 0.8))}><Plus className="size-4" /></Button>
+          <Button size="icon" variant="ghost" aria-label="Fit plan" onClick={() => setManualView(null)}><Scan className="size-4" /></Button>
+        </div>
+      </div>
       <svg
         ref={attachSvg}
         viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-        // While editing, the dock gets its own strip below the plan.
-        className={`w-full touch-none select-none focus:outline-none ${live ? 'h-full' : 'h-[calc(100%-3.75rem)]'} ${gesture?.kind === 'pan' && gesture.moved ? 'cursor-grabbing' : live ? 'cursor-grab' : cursors[tool]}`}
+        className={`min-h-0 w-full flex-1 touch-none select-none focus:outline-none ${gesture?.kind === 'pan' && gesture.moved ? 'cursor-grabbing' : locked ? 'cursor-grab' : cursors[tool]}`}
         aria-label="Floor plan"
         role="img"
         // Focusable so Delete and Escape reach it after a click on the plan.
         tabIndex={-1}
         onKeyDown={(event) => {
-          if (live) return
+          if (locked) return
           if ((event.key === 'Delete' || event.key === 'Backspace') && deletable > 0) removeSelection()
-          if (event.key === 'Escape') setSelection(noSelection)
+          if (event.key === 'Escape') choose('select')
         }}
         // Stops the browser's middle-click autoscroll so the middle button can pan.
         onMouseDown={(event) => {
           if (event.button === 1) event.preventDefault()
         }}
         onPointerDown={handleDown}
+        onPointerLeave={() => setCursor(null)}
         onPointerMove={handleMove}
         onPointerUp={handleUp}
         onPointerCancel={(event) => {
@@ -462,12 +587,15 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
                 y={y}
                 width={room.w}
                 height={room.h}
-                className={selected.has(room.id) ? 'fill-surface stroke-accent' : 'fill-surface stroke-foreground/85'}
+                className={selected.has(room.id) ? 'fill-accent/5 stroke-accent' : 'fill-surface/50 stroke-foreground/85'}
                 strokeWidth={0.16}
               />
-              <text x={x + 0.35} y={y + 0.75} fontSize={0.45} className="fill-muted font-medium">
-                {room.name}
-                <tspan dx={0.3} fontSize={0.36} className="fill-muted/70 font-mono font-normal">{formatSize(room.w, room.h)}</tspan>
+              {room.id === picked.rooms[0]?.id && deletable === 1 && !locked && <rect x={x + room.w - 0.2} y={y + room.h - 0.2} width={0.4} height={0.4} className="fill-accent" />}
+              <text x={x + room.w / 2} y={y + 0.85} textAnchor="middle" fontSize={0.58 * labelScale} className="fill-foreground font-medium">
+                {room.name.length > room.w * 2.5 / labelScale ? room.name.slice(0, Math.floor(room.w * 2.5 / labelScale) - 1) + '…' : room.name}
+                {room.h >= 2 && room.w >= 4 * labelScale && <tspan x={x + room.w / 2} dy={0.62 * labelScale} fontSize={0.46 * labelScale} className="fill-muted font-mono font-normal">
+                  {formatSize(room.w, room.h)}{room.w >= 7 * labelScale && ' · ' + room.w * room.h / 4 + ' m²'}
+                </tspan>}
               </text>
             </g>
           )
@@ -481,28 +609,32 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
           </g>
         )}
 
-        {layout.cables.map((cable) => {
+        {[...layout.cables, ...(preview ?? [])].map((cable) => {
           const a = devices.get(cable.from)
           const b = devices.get(cable.to)
           if (!a || !b) return null
           const active = selected.has(cable.id) || highlighted === a.id || highlighted === b.id
-          const feed = a.kind === 'supply' || b.kind === 'supply'
+          const proposed = preview?.includes(cable)
+          const traced = trace?.cables.includes(cable)
           return (
             <path
               key={cable.id}
-              d={cablePath(position(a), position(b))}
+              d={cablePath(position(a), position(b), movedBends(cable))}
               fill="none"
-              className={active ? 'stroke-accent' : feed ? 'stroke-muted/60' : 'stroke-muted'}
-              strokeWidth={active ? 0.1 : 0.07}
-              strokeDasharray={feed ? '.25 .18' : undefined}
+              className={active || proposed ? 'stroke-success' : traced ? 'stroke-lit' : 'stroke-accent'}
+              opacity={draft?.editing === cable || (trace && !traced && !proposed) ? 0.22 : 1}
+              strokeWidth={active || traced ? 0.14 : 0.095}
+              strokeDasharray={proposed ? '.25 .18' : undefined}
               strokeLinejoin="round"
             />
           )
         })}
-        {cableStart && gesture?.kind === 'cable' && (
-          <path d={cablePath(cableStart, gesture.at)} fill="none" className="stroke-accent" strokeWidth={0.08} strokeDasharray=".1 .2" strokeLinecap="round" />
+        {single && movedBends(single)?.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={0.19} className="fill-success stroke-surface" strokeWidth={0.05} />)}
+        {cableStart && (
+          <path d={cablePath(cableStart, gesture?.kind === 'cable' ? gesture.at : cursor ?? draft?.via.at(-1) ?? cableStart, draft?.via)} fill="none" className="stroke-accent" strokeWidth={0.08} strokeDasharray=".1 .2" strokeLinecap="round" />
         )}
 
+        {draft?.via.map((p, i) => <circle key={i} cx={p.x} cy={p.y} r={0.14} className="fill-accent" />)}
         {layout.devices.map((device) => {
           const { x, y } = position(device)
           const state = live?.[device.id]
@@ -511,16 +643,17 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
           const fault = state?.kind === 'outlet' && !state.readout.ok ? state.readout.text
             : state?.kind === 'lamp' && state.lit && !state.earthed ? 'NO PE' : null
           const { done, total } = boxProgress(device, layout, boxes)
-          const tone = highlighted === device.id || selected.has(device.id) ? 'stroke-accent text-accent fill-background'
-            : lit || on ? 'stroke-lit text-lit fill-lit/25'
+          const tone = cableStart === device || highlighted === device.id || selected.has(device.id) ? 'stroke-accent text-accent fill-background'
+            : lit || on || trace?.ids.has(device.id) ? 'stroke-lit text-lit fill-lit/25'
               : 'stroke-foreground text-foreground fill-background'
           return (
             <g key={device.id} transform={`translate(${x} ${y})`}>
               {lit && <circle r={2.2} fill="url(#plan-glow)" />}
-              <g className={tone}><DeviceSymbol kind={device.kind} /></g>
-              {!live && total > 0 && <circle cx={0.42} cy={-0.42} r={0.11} className={done === total ? 'fill-success' : 'fill-warning'} />}
-              <text x={0.58} y={0.18} fontSize={0.4} className={highlighted === device.id ? 'fill-accent font-mono' : 'fill-muted font-mono'}>{device.label}</text>
+              <g transform={`scale(${symbolScale})`}><g className={tone}><DeviceSymbol kind={device.kind} /></g>
+              {!locked && total > 0 && <circle cx={0.42} cy={-0.42} r={0.11} className={done === total ? 'fill-success' : 'fill-warning'} />}
+              <text x={0.55} y={-0.18} fontSize={0.54} paintOrder="stroke" strokeWidth={0.16} stroke="var(--color-viewport)" className={highlighted === device.id ? 'fill-accent font-mono' : 'fill-muted font-mono'}>{device.kind === 'supply' ? 'DB' : device.label}</text>
               {fault && <text x={0.58} y={0.68} fontSize={0.36} className="fill-warning font-mono">{fault}</text>}
+              </g>
             </g>
           )
         })}
@@ -534,52 +667,18 @@ export function PlanCanvas({ layout, boxes, tool, onTool, live, highlighted, onC
           <rect x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} className="fill-accent/10 stroke-accent" strokeWidth={0.05} />
         )}
 
-        {spot && !gesture && (
-          <g
-            transform={`translate(${spot.x} ${spot.y})`}
-            className="cursor-pointer"
-            role="button"
-            aria-label={deletable > 1 ? 'Delete selection' : picked.rooms.length > 0 ? 'Delete room' : picked.cables.length > 0 ? 'Delete cable' : 'Delete device'}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={removeSelection}
-          >
-            <circle r={0.38} className="fill-raised stroke-border" strokeWidth={0.04} />
-            <path d="M-.14 -.14L.14 .14M.14 -.14L-.14 .14" className="stroke-foreground" strokeWidth={0.06} strokeLinecap="round" />
-          </g>
-        )}
       </svg>
 
-      {isEmpty && !gesture && (
-        <p className="pointer-events-none absolute inset-x-0 top-1/3 px-6 text-center text-sm text-muted">Pick Room and drag on the grid to draw your first room.</p>
-      )}
-
-      {!live && (
-        <div role="toolbar" aria-label="Plan tools" className="absolute bottom-2 left-1/2 flex -translate-x-1/2 gap-0.5 rounded-lg border border-border bg-surface p-1">
-          {tools.map(({ id, label, icon }) => {
-            const device = placeable.find((kind) => kind === id)
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-label={label}
-                aria-pressed={tool === id}
-                className={`flex min-h-11 w-11 touch-none flex-col items-center justify-center gap-0.5 rounded-md text-[0.6875rem] focus-visible:outline-2 focus-visible:outline-accent sm:w-13 ${tool === id ? 'bg-raised text-foreground' : 'text-muted hover:text-foreground'}`}
-                onClick={() => {
-                  if (swallowClick.current) swallowClick.current = false
-                  else onTool(id)
-                }}
-                onPointerDown={device && ((event) => dockDown(device, event))}
-                onPointerMove={device && dockMove}
-                onPointerUp={device && dockUp}
-                onPointerCancel={device && (() => setGesture(null))}
-              >
-                {icon}
-                <span className="hidden sm:block">{label}</span>
-              </button>
-            )
-          })}
-        </div>
-      )}
+      <div className="flex min-h-12 flex-wrap items-center gap-1 border-t border-border bg-surface px-3 py-1 text-xs text-muted">
+        <span className="min-w-32 flex-1" role="status">{problem || hint || guidance}</span>
+        {!locked && !!draft?.via.length && <Button variant="ghost" onClick={() => setDraft({ ...draft, via: draft.via.slice(0, -1) })}>Back</Button>}
+        {!locked && draft && <Button variant="ghost" onClick={() => choose('select')}><X className="size-4" />Cancel</Button>}
+        {single && <Button variant="ghost" onClick={() => {
+          choose('cable')
+          setDraft({ from: single.from, via: [], editing: single })
+        }}>Reroute</Button>}
+        {!locked && deletable > 0 && <Button variant="ghost" size="icon" aria-label="Delete selection" onClick={removeSelection}><Trash2 className="size-4" /></Button>}
+      </div>
     </div>
   )
 }

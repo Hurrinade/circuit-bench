@@ -25,22 +25,28 @@ export const connectorX = 2.75
 export const connectorRows = { A: 1.55, B: 0.55, C: -0.45 }
 export const connectorEntries = [-0.3, 0, 0.3]
 
-function connector(id: keyof typeof connectorRows): TerminalSpec<'box'> & { id: string } {
-  const y = connectorRows[id]
+export function connector(id: keyof typeof connectorRows, x = connectorX, y = connectorRows[id]): TerminalSpec<'box'> & { id: string } {
   return {
     id,
     label: id,
     board: 'box',
     clamp: 'lever',
     entryRotation: [0, 0, 0],
-    entries: connectorEntries.map((dx) => new Vector3(connectorX + dx, y - 0.04, 0.72)),
-    labelAt: new Vector3(connectorX - 0.78, y, 0.75),
-    clampAt: new Vector3(connectorX, y + 0.37, 0.8),
+    entries: connectorEntries.map((dx) => new Vector3(x + dx, y - 0.04, 0.72)),
+    labelAt: new Vector3(x - 0.78, y, 0.75),
+    clampAt: new Vector3(x, y + 0.37, 0.8),
   }
 }
 
 const { terminals: switchTerminals } = switchLesson
+export const junctionPositions = { A: -1.85, B: 0, C: 1.85 }
+export const junctionTerminals = (Object.keys(junctionPositions) as (keyof typeof junctionPositions)[])
+  .map(id => connector(id, junctionPositions[id], 0.55))
 const hardware = {
+  junction: {
+    board: { label: 'Junction box', clamp: 'lever', entryRotation: [0, 0, 0], markings: 'light' },
+    terminals: junctionTerminals,
+  },
   switch: {
     board: switchLesson.boards.switch,
     terminals: [switchTerminals.N, switchTerminals[1], switchTerminals.L, switchTerminals[2], connector('A'), connector('B'), connector('C')],
@@ -74,7 +80,7 @@ export function boxLesson(device: Device & { kind: BoxKind }, layout: Layout): B
         label: device.label,
         jackets: cables.map((cable) => {
           const other = otherEnd(layout, cable, device.id)
-          return other?.kind === 'supply' ? 'Supply' : `To ${other?.label ?? '?'}`
+          return other?.kind === 'supply' ? 'Board' : `To ${other?.label ?? '?'}`
         }),
       },
     },
@@ -93,7 +99,7 @@ export function boxProgress(device: Device, layout: Layout, boxes: Boxes) {
   return { done: wires.filter((id) => connections[id]?.clamped).length, total: wires.length }
 }
 
-/** Devices with a box to wire; the supply has none yet. */
+/** Devices with a box to wire; the board has its own view. */
 export function hasBox(device: Device): device is Device & { kind: BoxKind } {
   return device.kind !== 'supply'
 }

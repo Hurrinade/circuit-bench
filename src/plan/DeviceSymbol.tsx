@@ -5,6 +5,9 @@ import type { DeviceKind } from './model'
  * Stroke and fill come from the parent's `stroke-*` and `fill-*` classes; the plan and the dock share it.
  */
 export function DeviceSymbol({ kind }: { kind: DeviceKind }) {
+  if (kind === 'junction') {
+    return <g strokeWidth={0.075}><rect x={-0.36} y={-0.36} width={0.72} height={0.72} rx={0.08} /><circle r={0.09} className="fill-current" /></g>
+  }
   if (kind === 'lamp') {
     return (
       <g strokeWidth={0.07}>

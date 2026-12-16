@@ -1,20 +1,28 @@
 # Circuit Bench
 
-Interactive 3D lessons for wiring household electrics, using white Legrand Mosaic geometry from the manufacturer CAD. The sidebar groups the screens (collapse it to icons with Ctrl/Cmd+B) and holds the account. Lessons:
+Circuit Bench opens on a floor plan. Use the sidebar to switch places or start an independent practice lesson. Collapse it with Ctrl/Cmd+B.
 
-- Connect a Schuko (Type F) outlet: Mosaic 077213; plug in a digital tester to check it
-- Wire a light switch and its lamp: Mosaic Easy-Led 077011L and a ceiling terminal block; the switch lights a virtual lamp
+## Plan
 
-A floating Steps card lists what to connect in each lesson.
+- **Places** holds multiple properties, even when signed out. The floor menu adds, renames and removes independent plans with their own boards. Old single-floor plans open as Ground floor.
+- **Room** draws a rectangle on a 30 × 20 m grid. Cells measure 0.5 m. Select a room to drag its corner or rename it in Explorer.
+- **Select** moves devices, opens wiring views on tap and box-selects groups. Pan with the hand tool or middle button, zoom with the wheel or pinch, and double-click empty space to fit.
+- Place junction boxes, sockets, switches and lamps by tapping or dragging from the toolbar. **Board** opens the supply point. Pick a one- or three-phase board to start wiring it.
+- **Cable** draws a three-core route. Drag between devices or tap the start, waypoints and destination. Select the cable to move waypoints or reroute it while retaining both ends.
+- **Connect** previews routes from a board or junction to unused lighting devices or sockets in a room. Add the dashed paths together or cancel. Each junction has three cable entries. Wiring the individual terminals is a separate step.
+- **Explorer** groups devices by room. Select a circuit to trace its drawn cables. Each trace stops at the board and does not check terminal continuity.
+- **Materials** counts devices and configured boards and totals horizontal cable runs across all floors. Vertical drops, slack and board wiring are excluded.
+- **Simulate** lets you toggle switches and inspect the modeled loads and protection. Before a board is configured, the supply feeds its attached cables directly. This simplified simulation cannot verify an installation or code compliance.
 
-**Build** holds your flats, each a free-form planner:
+## Saving
 
-- Draw rooms on a 30 x 20 m grid (one cell is 0.5 m; rooms show their size), drag lamps, switches and outlets from the dock onto the plan, and drag cables between them. Every plan has a supply point that later becomes the main cupboard.
-- In Select mode, drag to select; middle-drag to pan; scroll or pinch to zoom; double click to fit the plan again. The **?** button in the header lists these controls, and the dot beside it shows where the flat saves (green: account, orange: this browser).
-- Click a device to wire its box from the back. Each cable brings three wires labelled by where it goes; switch and outlet boxes add lever connectors for joining neutrals and earths.
-- Turn the power on to test: switches flip, lamps light and outlets read like a plug-in tester, all traced from the real wiring. A short or earth fault trips the power off.
-- Signed out, there is one flat, **My flat**, saved in the browser's local storage. Sign in from the bottom of the sidebar with a username and passkey to save flats to your account; a new account's first flat is the one already in the browser.
-- Signed in, keep as many flats as you like: **+** next to Build starts one, and each flat's **⋯** menu renames or deletes it. Deleting the open flat opens another, and deleting the last one starts a fresh one.
+The header shows save status and offers retry on failure. Undo and redo cover the last 50 edits while a place stays open, including wiring, resets, floor changes and bulk routing. Deleting a place permanently removes it.
+
+Signed out, changes stay in this browser. New accounts start with copies of this browser’s places. Signing into an existing account opens that account’s places. Signing out restores the browser copies.
+
+## Lessons
+
+The 3D lessons cover the Schuko outlet, light switch, lamp block, lever connector, junction box and distribution board. The outlet and switch use Legrand Mosaic CAD geometry. Practice plans cover routing, connecting a room, tracing a circuit and comparing material estimates. Exercises never change saved places.
 
 ## Run
 
@@ -27,4 +35,5 @@ bun run dev
 The backend lives in `convex/` (Convex with Convex Auth passkeys). Passkeys are tied to the site address, so the deployment's `SITE_URL` must list every address Vite serves from, comma separated: `bunx convex env set SITE_URL=http://localhost:5173,http://localhost:5174`.
 
 - `bun run check` type checks
+- `bun test` checks route quantities and multi-floor wiring persistence
 - `bun run build` builds to `dist/`

@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
-import { firstFlatName } from '@/plan/flats'
+import { localPlaces } from '@/plan/flats'
 import { loadPlan, toSaved } from '@/plan/model'
 
 type SignInError = Extract<SignInWithUsernamePasskeyResult, { status: 'error' }>['userError'] | UsernamePasskeyAutofillError
@@ -35,10 +35,17 @@ function errorMessage(error: SignInError): string {
 /** The sidebar footer: a sign-in dialog when signed out, the account menu when signed in. */
 export function AccountMenu() {
   const { isLoading, isAuthenticated } = useConvexAuth()
+  const [failed, setFailed] = useState(false)
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        {isLoading ? <SidebarMenuButton size="lg" disabled /> : isAuthenticated ? <SignedIn /> : <SignInDialog />}
+        {isLoading ? <SidebarMenuButton size="lg" disabled /> : isAuthenticated ? <SignedIn /> : <SignInDialog onImportFailed={() => setFailed(true)} />}
+        <Dialog open={failed} onOpenChange={setFailed}>
+          <DialogContent>
+            <DialogTitle>Could not copy local places</DialogTitle>
+            <DialogDescription>Your account was created. Sign out to return to the original places in this browser.</DialogDescription>
+          </DialogContent>
+        </Dialog>
       </SidebarMenuItem>
     </SidebarMenu>
   )
@@ -55,7 +62,7 @@ function SignedIn() {
           <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-raised text-sm font-semibold text-accent uppercase">{name[0]}</span>
           <span className="grid min-w-0 flex-1 leading-tight">
             <span className="truncate font-medium text-foreground">{name}</span>
-            <span className="truncate text-xs text-muted">Flats save to this account</span>
+            <span className="truncate text-xs text-muted">Places save to this account</span>
           </span>
           <ChevronsUpDown className="size-4 text-muted" aria-hidden="true" />
         </SidebarMenuButton>
@@ -70,9 +77,9 @@ function SignedIn() {
 
 /**
  * Username plus passkey. A free username creates the account, a taken one signs in to it.
- * A new account's first flat is the one drawn in this browser.
+ * A new account starts with copies of the places in this browser.
  */
-function SignInDialog() {
+function SignInDialog({ onImportFailed }: { onImportFailed: () => void }) {
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -82,23 +89,23 @@ function SignInDialog() {
           </span>
           <span className="grid min-w-0 flex-1 leading-tight">
             <span className="truncate font-medium text-foreground">Sign in</span>
-            <span className="truncate text-xs text-muted">Save your flat to an account</span>
+            <span className="truncate text-xs text-muted">Save places to an account</span>
           </span>
         </SidebarMenuButton>
       </DialogTrigger>
       <DialogContent>
-        <DialogTitle>Save your flat</DialogTitle>
-        <DialogDescription>Your flat moves to your account, where you can keep several. A new username creates one.</DialogDescription>
+        <DialogTitle>Save your places</DialogTitle>
+        <DialogDescription>New accounts copy your local places. Existing accounts show their own places. Sign out to return to this browser’s copies.</DialogDescription>
         {/* Mounted only while open, so passkey autofill only runs then. */}
-        <SignInForm />
+        <SignInForm onImportFailed={onImportFailed} />
       </DialogContent>
     </Dialog>
   )
 }
 
-function SignInForm() {
+function SignInForm({ onImportFailed }: { onImportFailed: () => void }) {
   const { signIn, pending, autofill } = useSignInWithUsernamePasskey(api.auth)
-  const createFlat = useMutation(api.plans.create)
+  const copy = useMutation(api.plans.importPlaces)
   const [username, setUsername] = useState('')
   const [error, setError] = useState<SignInError | null>(null)
   const inputId = useId()
@@ -111,7 +118,14 @@ function SignInForm() {
     const result = await signIn({ username: username.trim() })
     if (result.status === 'error') setError(result.userError)
     // Signing in replaces the sign-in button with the account menu, which closes this dialog.
-    else if (result.flow === 'signUp') await createFlat({ name: firstFlatName, plan: toSaved(loadPlan()) })
+    else if (result.flow === 'signUp') {
+      try {
+        await copy({ places: localPlaces().map(p => ({ name: p.name, plan: toSaved(loadPlan(p._id)) })) })
+      } catch {
+        // The form unmounts on authentication. Report failure from the account menu.
+        onImportFailed()
+      }
+    }
   }
 
   return (

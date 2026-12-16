@@ -2,21 +2,49 @@ import { defineSchema, defineTable } from 'convex/server'
 import { v, type Infer } from 'convex/values'
 
 const point = { x: v.number(), y: v.number() }
+const core = v.union(v.literal('L'), v.literal('L1'), v.literal('L2'), v.literal('L3'), v.literal('N'), v.literal('PE'))
 
-/** A saved flat plan, matching `Plan` in src/plan/model.ts. */
-export const vPlan = v.object({
+/** The main distribution board, matching `Board` in src/board/model.ts. */
+export const vBoard = v.object({
+  phases: v.union(v.literal(1), v.literal(3)),
+  // DIN rail, left to right.
+  modules: v.array(v.object({
+    id: v.string(),
+    type: v.union(v.literal('main2'), v.literal('main4'), v.literal('rcd2'), v.literal('rcd4'), v.literal('b10'), v.literal('b16'), v.literal('c16'), v.literal('c16x3')),
+    label: v.string(),
+  })),
+  // Wires laid inside the board, terminal to terminal.
+  jumpers: v.array(v.object({ id: v.string(), core })),
+  // Comb busbars over the inputs of neighbouring breakers.
+  combs: v.array(v.object({ id: v.string(), modules: v.array(v.string()) })),
+  // Where each wire end sits, by wire id.
+  seats: v.record(v.string(), v.object({ terminal: v.string(), entry: v.number() })),
+  // Terminals with their screw tightened.
+  tight: v.array(v.string()),
+})
+
+const floor = {
   layout: v.object({
     rooms: v.array(v.object({ ...point, id: v.string(), name: v.string(), w: v.number(), h: v.number() })),
     devices: v.array(v.object({
       ...point,
       id: v.string(),
-      kind: v.union(v.literal('supply'), v.literal('lamp'), v.literal('switch'), v.literal('outlet')),
+      kind: v.union(v.literal('supply'), v.literal('lamp'), v.literal('switch'), v.literal('outlet'), v.literal('junction')),
       label: v.string(),
     })),
-    cables: v.array(v.object({ id: v.string(), from: v.string(), to: v.string() })),
+    cables: v.array(v.object({ id: v.string(), from: v.string(), to: v.string(), via: v.optional(v.array(v.object(point))) })),
   }),
   // Box wiring by device id, then wire id.
   boxes: v.record(v.string(), v.record(v.string(), v.object({ terminal: v.string(), entry: v.number(), clamped: v.boolean() }))),
+  // Set once the supply is opened and given a board; until then its cables come connected.
+  board: v.optional(vBoard),
+}
+
+// The original plan remains the first floor so existing places need no migration.
+export const vPlan = v.object({
+  ...floor,
+  floorName: v.optional(v.string()),
+  floors: v.optional(v.array(v.object({ ...floor, id: v.string(), name: v.string() }))),
 })
 
 /** A new flat: only the supply point, which later becomes the main cupboard. */

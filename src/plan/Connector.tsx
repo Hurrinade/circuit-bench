@@ -1,4 +1,4 @@
-import { connectorEntries } from './box'
+import { connectorEntries, junctionPositions } from './box'
 
 const lever = '#f08a24'
 
@@ -27,6 +27,33 @@ export function Connector({ x, y, open }: { x: number; y: number; open: boolean 
             </mesh>
           </group>
         </group>
+      ))}
+    </group>
+  )
+}
+
+/** A shallow open box with three independent connector groups. */
+export function JunctionBox({ open }: { open: string[] }) {
+  return (
+    <group>
+      <mesh position={[0, 0.55, 0.05]} receiveShadow>
+        <boxGeometry args={[5.8, 1.9, 0.16]} />
+        <meshStandardMaterial color="#343942" />
+      </mesh>
+      {[-1, 1].map(side => (
+        <group key={side}>
+          <mesh position={[0, 0.55 + side * 0.95, 0.25]}>
+            <boxGeometry args={[6, 0.1, 0.6]} />
+            <meshStandardMaterial color="#a7afbc" />
+          </mesh>
+          <mesh position={[side * 2.95, 0.55, 0.25]}>
+            <boxGeometry args={[0.1, 1.9, 0.6]} />
+            <meshStandardMaterial color="#a7afbc" />
+          </mesh>
+        </group>
+      ))}
+      {Object.entries(junctionPositions).map(([id, x]) => (
+        <Connector key={id} x={x} y={0.55} open={open.includes(id)} />
       ))}
     </group>
   )

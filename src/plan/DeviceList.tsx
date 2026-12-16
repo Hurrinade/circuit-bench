@@ -1,3 +1,4 @@
+import { Input } from '@/components/ui/input'
 import { Trash2 } from 'lucide-react'
 import { boxProgress } from './box'
 import type { CircuitResult, DeviceState } from './circuit'
@@ -35,7 +36,7 @@ export function DeviceList({ layout, boxes, live, onPress, onHover, onRemove, on
     { room: null, devices: devices.filter((device) => !roomAt(layout.rooms, device)) },
   ].filter(({ room, devices: members }) => room || members.length > 0)
 
-  if (groups.length === 0) return <p className="text-sm text-muted">No rooms or devices yet.</p>
+  if (groups.length === 0) return <p className="text-xs text-muted">Rooms and devices will appear here.</p>
 
   function status(device: Device) {
     const state = live?.[device.id]
@@ -55,11 +56,13 @@ export function DeviceList({ layout, boxes, live, onPress, onHover, onRemove, on
       {groups.map(({ room, devices: members }) => (
         <section key={room?.id ?? 'outside'} aria-label={room?.name ?? 'Outside rooms'}>
           {room ? (
-            <input
+            <Input
               key={room.name}
+              maxLength={50}
+              readOnly={!!live}
               defaultValue={room.name}
               aria-label="Room name"
-              className="-mx-1.5 mb-1 w-[calc(100%+0.75rem)] rounded bg-transparent px-1.5 py-0.5 text-xs font-semibold hover:bg-raised focus:bg-raised focus:outline-none"
+              className="-mx-1.5 mb-1 min-h-8 w-[calc(100%+0.75rem)] rounded border-0 bg-transparent px-1.5 py-0.5 text-xs font-semibold hover:bg-raised focus:bg-raised focus:outline-none"
               onBlur={(event) => {
                 const name = event.currentTarget.value.trim()
                 if (name && name !== room.name) onRename(room, name)

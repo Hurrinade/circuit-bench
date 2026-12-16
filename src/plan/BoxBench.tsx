@@ -9,7 +9,7 @@ import { LampBlock } from '../switch/LampHardware'
 import { RearSwitch } from '../switch/SwitchHardware'
 import { RearOutlet } from '../outlet/OutletHardware'
 import { boxLesson, boxProgress, connectorRows, connectorX, type BoxKind } from './box'
-import { Connector } from './Connector'
+import { Connector, JunctionBox } from './Connector'
 import { kindName, type Boxes, type Device, type Layout } from './model'
 
 type BoxBenchProps = {
@@ -17,6 +17,7 @@ type BoxBenchProps = {
   layout: Layout
   boxes: Boxes
   onChange: (connections: Connections<string, string>) => void
+  actions: React.ReactNode
   onBack: () => void
 }
 
@@ -24,14 +25,13 @@ type BoxBenchProps = {
  * Back of one box from the plan, wired like a lesson but with no right answer:
  * the plan tests it once the power is on. Render with a `key` per device.
  */
-export function BoxBench({ device, layout, boxes, onChange, onBack }: BoxBenchProps) {
+export function BoxBench({ device, layout, boxes, onChange, actions, onBack }: BoxBenchProps) {
   const lesson = boxLesson(device, layout)
   const connections = boxes[device.id] ?? {}
   const { notice, notify } = useNotice()
   const wiring = useWiring(lesson, connections, onChange, notify)
   const { done, total } = boxProgress(device, layout, boxes)
   // Terminals and connectors holding a wire that is not locked yet.
-  // Wiring kept for deleted cables stays in storage (so undo can restore it) but is ignored here.
   const open = Object.keys(lesson.conductors).flatMap((id) => {
     const connection = connections[id]
     return connection && !connection.clamped ? [connection.terminal] : []
@@ -39,8 +39,8 @@ export function BoxBench({ device, layout, boxes, onChange, onBack }: BoxBenchPr
 
   const hardware = (
     <>
-      {device.kind === 'lamp' ? <LampBlock /> : device.kind === 'switch' ? <RearSwitch open={open} /> : <RearOutlet />}
-      {device.kind !== 'lamp' && Object.entries(connectorRows).map(([id, y]) => (
+      {device.kind === 'junction' ? <JunctionBox open={open} /> : device.kind === 'lamp' ? <LampBlock /> : device.kind === 'switch' ? <RearSwitch open={open} /> : <RearOutlet />}
+      {(device.kind === 'switch' || device.kind === 'outlet') && Object.entries(connectorRows).map(([id, y]) => (
         <Connector key={id} x={connectorX} y={y} open={open.includes(id)} />
       ))}
     </>
@@ -50,12 +50,13 @@ export function BoxBench({ device, layout, boxes, onChange, onBack }: BoxBenchPr
     <Page
       title={<>
         <button type="button" className="flex items-center gap-1 font-normal text-muted hover:text-foreground" onClick={onBack}>
-          <ChevronLeft className="size-4.5" aria-hidden="true" />My flat
+          <ChevronLeft className="size-4.5" aria-hidden="true" />Plan
         </button>
         <span aria-hidden="true" className="font-normal text-muted">/</span>
         <span className="truncate">{device.label} {kindName[device.kind]}</span>
       </>}
       actions={<>
+        {actions}
         {total > 0 && <span className={`font-mono text-xs ${done === total ? 'text-success' : 'text-warning'}`}>{done}/{total} locked</span>}
         <Button variant="ghost" onClick={() => onChange({})}><RotateCcw className="size-4" aria-hidden="true" /> Reset</Button>
       </>}
@@ -72,6 +73,11 @@ export function BoxBench({ device, layout, boxes, onChange, onBack }: BoxBenchPr
           onDisconnect={wiring.disconnect}
           onToggleClamp={wiring.toggleClamp}
         />
+        {wiring.selected && lesson.conductors[wiring.selected] && (
+          <p className="pointer-events-none absolute inset-x-0 top-3 text-center text-sm text-accent">
+            {lesson.boards.box.jackets?.[lesson.conductors[wiring.selected].jacket ?? 0]} · {lesson.conductors[wiring.selected].name}
+          </p>
+        )}
         {total === 0 && (
           <p className="absolute inset-x-0 top-3 text-center text-sm text-muted">Draw a cable to {device.label} on the plan to bring wires into this box.</p>
         )}

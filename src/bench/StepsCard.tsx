@@ -9,12 +9,13 @@ const closeStep = {
 }
 
 /** A board heading (only when a lesson has several) or a numbered step. */
-type Item = { key: string; heading: string } | { key: string; number: number; body: ReactNode }
+export type Step = { key: string; heading: string } | { key: string; number: number; body: ReactNode }
 
-function lessonSteps<W extends string, T extends string, B extends string>(lesson: WiringLesson<W, T, B>) {
+/** The steps of a wiring lesson: each wire into its terminal, close the clamps, then its finish. */
+export function lessonSteps<W extends string, T extends string, B extends string>(lesson: WiringLesson<W, T, B>) {
   const boards = Object.values<Board & { id: B }>(lesson.boards)
   const conductors = Object.values<Conductor<T, B> & { id: W }>(lesson.conductors)
-  const items: Item[] = []
+  const items: Step[] = []
   let count = 0
   const step = (key: string, body: ReactNode) => items.push({ key, number: ++count, body })
 
@@ -44,18 +45,18 @@ function lessonSteps<W extends string, T extends string, B extends string>(lesso
   return items
 }
 
-type StepsCardProps<W extends string, T extends string, B extends string> = {
-  lesson: WiringLesson<W, T, B>
+type StepsCardProps = {
+  steps: readonly Step[]
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
 /**
- * Floating instructions for a lesson, built from its boards, wires and terminals.
+ * Floating instructions for a lesson; wiring lessons build theirs with `lessonSteps`.
  * Static on purpose: it never reveals whether the current wiring is right.
  * Minimized it is a small Steps button.
  */
-export function StepsCard<W extends string, T extends string, B extends string>({ lesson, open, onOpenChange: setOpen }: StepsCardProps<W, T, B>) {
+export function StepsCard({ steps, open, onOpenChange: setOpen }: StepsCardProps) {
   const listId = useId()
 
   if (!open) {
@@ -75,7 +76,7 @@ export function StepsCard<W extends string, T extends string, B extends string>(
         </Button>
       </div>
       <ol id={listId} className="grid gap-2">
-        {lessonSteps(lesson).map((item) => 'heading' in item ? (
+        {steps.map((item) => 'heading' in item ? (
           <li key={item.key} className="mt-1 text-xs font-medium">{item.heading}</li>
         ) : (
           <li key={item.key} className="grid grid-cols-[1.25rem_1fr] gap-2">

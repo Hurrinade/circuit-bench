@@ -12,6 +12,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from '@/components/ui/sidebar'
 import { AccountMenu } from './Account'
 
@@ -23,12 +24,13 @@ type AppSidebarProps<Id extends string> = {
   /** The open item; null while a screen from `children` is open. */
   current: Id | null
   onSelect: (id: Id) => void
-  /** Groups with their own items and actions, after the fixed ones. */
+  /** Groups with their own items and actions, before the lessons. */
   children?: ReactNode
 }
 
 /** App navigation in labelled groups, with the account at the bottom. Collapses to icons. */
 export function AppSidebar<Id extends string>({ groups, current, onSelect, children }: AppSidebarProps<Id>) {
+  const { setOpenMobile } = useSidebar()
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -38,13 +40,14 @@ export function AppSidebar<Id extends string>({ groups, current, onSelect, child
         </div>
       </SidebarHeader>
       <SidebarContent>
+        {children}
         {groups.map((group) => (
           <SidebarGroup key={group.label}>
             <SidebarGroupLabel>{group.label}</SidebarGroupLabel>
             <SidebarMenu>
               {group.items.map(({ id, title, icon: Icon }) => (
                 <SidebarMenuItem key={id}>
-                  <SidebarMenuButton isActive={id === current} tooltip={title} onClick={() => onSelect(id)}>
+                  <SidebarMenuButton isActive={id === current} tooltip={title} onClick={() => { onSelect(id); setOpenMobile(false) }}>
                     <Icon aria-hidden="true" />
                     <span>{title}</span>
                   </SidebarMenuButton>
@@ -53,7 +56,6 @@ export function AppSidebar<Id extends string>({ groups, current, onSelect, child
             </SidebarMenu>
           </SidebarGroup>
         ))}
-        {children}
       </SidebarContent>
       <SidebarFooter>
         <AccountMenu />

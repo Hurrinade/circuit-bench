@@ -1,26 +1,38 @@
 import type { Infer } from 'convex/values'
 import { emptyPlan, type vPlan } from '../../convex/schema'
 import type { Connection, Connections } from '../bench/wiring'
+import type { Board } from '../board/model'
 
 // A flat plan in grid cells of 0.5 m. Rooms snap to whole cells, devices to half cells so they can sit on walls.
 
-export type DeviceKind = 'supply' | 'lamp' | 'switch' | 'outlet'
+export type DeviceKind = 'supply' | 'lamp' | 'switch' | 'outlet' | 'junction'
 export type Point = { x: number; y: number }
 export type Device = Point & { id: string; kind: DeviceKind; label: string }
 export type Room = Point & { id: string; name: string; w: number; h: number }
 /** A 3-core cable (L, N, PE) between two devices. */
-export type Cable = { id: string; from: string; to: string }
+export type Cable = { id: string; from: string; to: string; via?: Point[] }
 export type Layout = { rooms: Room[]; devices: Device[]; cables: Cable[] }
 /** Wiring inside each box, keyed by device id. Wire ids are `${cableId}:${core}`. */
 export type Boxes = Partial<Record<string, Connections<string, string>>>
-export type Plan = { layout: Layout; boxes: Boxes }
+/** `board` is the supply's distribution board, once it has one. */
+export type FloorPlan = { layout: Layout; boxes: Boxes; board?: Board }
+export type Floor = FloorPlan & { id: string; name: string }
+export type Plan = FloorPlan & { floorName?: string; floors?: Floor[] }
+
+export function floorsOf({ floorName, floors = [], layout, boxes, board }: Plan): Floor[] {
+  return [{ id: 'ground', name: floorName ?? 'Ground floor', layout, boxes, board }, ...floors]
+}
+
+export function asPlan([first, ...floors]: Floor[]): Plan {
+  return { layout: first.layout, boxes: first.boxes, board: first.board, floorName: first.name, floors }
+}
 
 /** Kinds the user places from the dock. The supply is part of every plan. */
-export const placeable = ['lamp', 'switch', 'outlet'] as const satisfies readonly DeviceKind[]
+export const placeable = ['junction', 'outlet', 'switch', 'lamp'] as const satisfies readonly DeviceKind[]
 export type PlaceableKind = (typeof placeable)[number]
 
-export const kindName = { supply: 'supply', lamp: 'lamp', switch: 'switch', outlet: 'outlet' } satisfies Record<DeviceKind, string>
-const labelPrefix = { lamp: 'L', switch: 'S', outlet: 'O' } satisfies Record<PlaceableKind, string>
+export const kindName = { supply: 'board', junction: 'junction box', lamp: 'lamp', switch: 'switch', outlet: 'socket' } satisfies Record<DeviceKind, string>
+const labelPrefix = { junction: 'J', lamp: 'L', switch: 'S', outlet: 'O' } satisfies Record<PlaceableKind, string>
 
 /** The whole grid: 60 x 40 cells, 30 x 20 m. */
 export const planSize = { w: 60, h: 40 }
@@ -31,39 +43,43 @@ export function formatSize(w: number, h: number) {
   return `${w * metresPerCell} × ${h * metresPerCell} m`
 }
 
-const storageKey = 'circuit-bench:plan'
+export const firstLocalId = 'circuit-bench:plan'
 
-/** The browser's plan (signed out there is one flat), or a fresh one with only the supply. */
-export function loadPlan(): Plan {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
-    if (isPlan(saved)) return saved
-  } catch {
-    // Unreadable storage starts a new plan.
-  }
-  return emptyPlan()
+export function loadPlan(key = firstLocalId): Plan {
+  const saved = localStorage.getItem(key)
+  if (saved === null) return emptyPlan()
+  const plan: unknown = JSON.parse(saved)
+  if (!isPlan(plan)) throw new Error('Unreadable plan')
+  return plan
 }
 
-export function savePlan(plan: Plan) {
-  localStorage.setItem(storageKey, JSON.stringify(plan))
-}
-
-/** The plan as the account stores it: Convex has no `undefined`, so cleared wires and boxes are dropped. */
-export function toSaved({ layout, boxes }: Plan): Infer<typeof vPlan> {
+function saveFloor({ layout, boxes, board }: FloorPlan) {
   const wired = (connections: Connections<string, string>) =>
     Object.fromEntries(Object.entries(connections).filter((entry): entry is [string, Connection<string>] => entry[1] !== undefined))
   return {
     layout,
     boxes: Object.fromEntries(Object.entries(boxes).flatMap(([id, connections]) => connections ? [[id, wired(connections)]] : [])),
+    ...board && { board },
   }
 }
 
-// Shape check for stored data; the plan is only ever written by savePlan.
+/** Convex does not accept undefined entries left by removed wires. */
+export function toSaved(plan: Plan): Infer<typeof vPlan> {
+  return {
+    ...saveFloor(plan),
+    ...plan.floorName && plan.floorName !== 'Ground floor' && { floorName: plan.floorName },
+    ...plan.floors?.length && { floors: plan.floors.map(floor => ({ id: floor.id, name: floor.name, ...saveFloor(floor) })) },
+  }
+}
+
+// Refuse malformed local plans so opening the editor never replaces them with an empty plan.
 function isPlan(value: unknown): value is Plan {
   if (typeof value !== 'object' || value === null || !('layout' in value) || !('boxes' in value)) return false
+  if (typeof value.boxes !== 'object' || value.boxes === null) return false
   const { layout } = value
   return typeof layout === 'object' && layout !== null && 'rooms' in layout && 'devices' in layout && 'cables' in layout
     && Array.isArray(layout.rooms) && Array.isArray(layout.devices) && Array.isArray(layout.cables)
+    && (!('floors' in value) || (Array.isArray(value.floors) && value.floors.every(f => isPlan(f) && 'id' in f && typeof f.id === 'string' && 'name' in f && typeof f.name === 'string')))
 }
 
 /** "L3" for the next lamp: one past the highest number of that kind. */
@@ -84,9 +100,4 @@ export function cablesOf(layout: Layout, deviceId: string) {
 
 export function otherEnd(layout: Layout, cable: Cable, deviceId: string) {
   return layout.devices.find((device) => device.id === (cable.from === deviceId ? cable.to : cable.from))
-}
-
-/** Right-angle route of a cable: along x from `a`, then along y to `b`. */
-export function cablePath(a: Point, b: Point) {
-  return `M${a.x} ${a.y}H${b.x}V${b.y}`
 }

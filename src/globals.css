@@ -17,6 +17,16 @@
   --color-lit: #f6d98a;
   --color-ring: #a9dcff;
 
+  /* Distribution board hardware: module plastic, cabinet inside and handle colours. */
+  --color-plastic: #e7e4dc;
+  --color-plastic-edge: #b4afa5;
+  --color-cabinet: #23272e;
+  --color-handle-main: #c8332b;
+  --color-handle-rcd: #2b62a8;
+  --color-handle-breaker: #26292d;
+  --color-test-button: #e3c34a;
+  --color-copper: #c8935a;
+
   /* Names the shadcn components expect, mapped onto the palette above. */
   --color-muted-foreground: #a7afbc;
   --color-secondary: #1c2027;

@@ -4,7 +4,7 @@ import { Page } from '@/shell/Page'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { NoticeLine, useNotice } from './Notice'
-import { StepsCard } from './StepsCard'
+import { lessonSteps, StepsCard } from './StepsCard'
 import { useWiring } from './useWiring'
 import { clampCopy, getConnectionResult, type Board, type Conductor, type Connections, type WiringLesson } from './wiring'
 import { WiringView } from './WiringView'
@@ -126,7 +126,7 @@ export function LessonBench<W extends string, T extends string, B extends string
 
         {/* Phones: over the back view, below its tabs. Desktop: top right, in the reserved strip. */}
         <div className="absolute top-[calc(40%+2.25rem)] right-0 z-10 flex max-w-full justify-end lg:top-0">
-          <StepsCard lesson={lesson} open={stepsOpen} onOpenChange={setStepsOpen} />
+          <StepsCard steps={lessonSteps(lesson)} open={stepsOpen} onOpenChange={setStepsOpen} />
         </div>
 
         <NoticeLine notice={notice} className="absolute inset-x-0 bottom-3" />

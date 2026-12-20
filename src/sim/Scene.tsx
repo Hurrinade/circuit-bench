@@ -2,7 +2,9 @@ import { Grid, Html, MapControls, OrbitControls, OrthographicCamera, Perspective
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useRef, useState, type ComponentRef } from 'react'
 import { Move, Scissors } from 'lucide-react'
-import type { Group } from 'three'
+import { WallMesh } from './WallMesh'
+import { project } from './joins'
+import type { OpeningKind } from './openings'
 import type { useWallDrag } from './useWallDrag'
 import type { detectRooms, Room } from './rooms'
 import { RoomFloor } from './RoomFloor'
@@ -13,7 +15,7 @@ import { alignments, endpoint, gridAt, nearestWall, snap } from './snap'
 import { angle, decimal, degrees, distance, extent, formatLength, lengthRange, parseDecimal, samePoint, thicknesses, wallBox, wallHeight, type Point, type Wall, type WallKind } from './model'
 
 export type View = '2d' | '3d'
-export type Tool = 'select' | 'wall'
+export type Tool = 'select' | 'wall' | OpeningKind
 /** The wall chain being drawn: its first corner, to close a loop, and its last one. */
 export type Chain = { first: Point; last: Point; length: string }
 
@@ -34,6 +36,7 @@ type SceneProps = {
   drag: ReturnType<typeof useWallDrag>
   cutaway: boolean
   showAreas: boolean
+  onOpening: (wall: Wall | undefined, center: number) => void
   onFinish: () => void
   onLength: (length: string) => void
   onPlace: (point: Point) => void
@@ -45,7 +48,7 @@ type SceneProps = {
  * meshes, so drawing, picking and later drilling share one coordinate system in both views.
  * In 2D the selected wall takes priority over camera panning.
  */
-export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, cutaway, showAreas, onPlace, onSelect, onFinish, onLength }: SceneProps) {
+export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, cutaway, showAreas, onPlace, onSelect, onOpening, onFinish, onLength }: SceneProps) {
   const [scale, setPixels] = useState<number | null>(null)
   const pixels = scale ?? 50
   const grid = gridAt(pixels)
@@ -84,7 +87,14 @@ export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, c
       event.stopPropagation()
       // The mesh handles direct hits. Give thin walls a larger touch target on the plan.
       const near = view === '2d' && nearestWall(raw, walls, 12 / pixels)
-      return onSelect(near ? near.id : room)
+      if (!near) return onSelect(room)
+      const along = distance(near.a, project(raw, near))
+      const item = near.openings?.find(o => along >= o.offset && along <= o.offset + o.width)
+      return onSelect(item?.id ?? near.id)
+    }
+    if (tool === 'window' || tool === 'door') {
+      const wall = nearestWall(raw, walls, Math.max(18 / pixels, ...walls.map(w => w.thickness / 2)))
+      return onOpening(wall, wall ? distance(wall.a, project(raw, wall)) : 0)
     }
     const next = snap(raw, walls, grid, chain?.last)
     place(chain ? endpoint(chain.last, next, length) ?? next : next)
@@ -101,7 +111,7 @@ export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, c
       } else if (event.key === 'Enter' && draft) place(draft.b)
     }}>
       <div ref={surface} {...drag.events} tabIndex={-1} onPointerDown={() => surface.current?.focus()}
-        className={cn('min-h-0 flex-1 touch-none focus:outline-none', (tool === 'wall' || drag.splitting) && 'cursor-crosshair', drag.preview && 'cursor-grabbing')}>
+        className={cn('min-h-0 flex-1 touch-none focus:outline-none', (tool !== 'select' || drag.splitting) && 'cursor-crosshair', drag.preview && 'cursor-grabbing')}>
         <Canvas frameloop="demand" dpr={[1, 2]} fallback={<p className="p-5 text-sm text-muted">This browser could not open the 3D view.</p>}>
           <color attach="background" args={[colors.viewport]} />
           <hemisphereLight args={['#f4f7ff', '#2a2f37', 1.4]} />
@@ -127,7 +137,7 @@ export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, c
             </Html>
           ))}
           {shown.map(wall => (
-            <WallMesh key={wall.id} wall={wall} walls={shown} picked={wall === picked}
+            <WallMesh key={wall.id} wall={wall} walls={shown} plan={view === '2d'} selected={typeof selected === 'string' ? selected : undefined}
               outward={cutaway ? floor.exterior.get(wall.id) : undefined}
               onSelect={tool === 'select' ? onSelect : undefined} />
           ))}
@@ -174,38 +184,6 @@ export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, c
         <Button variant="ghost" onClick={onFinish}>Finish</Button>
       </form>}
     </div>
-  )
-}
-
-/** Lower just the camera-facing exterior walls. Scaling from the floor keeps the base fixed.
- * A selected wall stays full height for inspection. No measurements or saved geometry change. */
-function WallMesh({ wall, walls, picked, outward, onSelect }: {
-  wall: Wall
-  walls: readonly Wall[]
-  picked: boolean
-  outward?: Point
-  onSelect?: (id: string) => void
-}) {
-  const box = wallBox(wall, walls)
-  const group = useRef<Group>(null)
-  useFrame(({ camera }) => {
-    if (!group.current) return
-    const front = !picked && outward && (camera.position.x - box.position[0]) * outward.x
-      + (camera.position.z - box.position[2]) * outward.y > 0
-    group.current.scale.y = front ? Math.min(1, 0.3 / box.size[1]) : 1
-  })
-
-  return (
-    <group ref={group}>
-      <mesh position={box.position} rotation-y={box.turn} onClick={onSelect ? event => {
-        if (event.delta > tapSlop) return
-        event.stopPropagation()
-        onSelect(wall.id)
-      } : undefined}>
-        <boxGeometry args={box.size} />
-        <meshStandardMaterial color={picked ? colors.accent : colors.plaster} roughness={0.9} />
-      </mesh>
-    </group>
   )
 }
 

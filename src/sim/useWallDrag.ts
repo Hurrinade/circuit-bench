@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import type { OrthographicCamera } from 'three'
 import { delta, project, splitWall } from './joins'
 import { distance, moveWall, samePoint, type Point, type Wall } from './model'
+import { limits, withOpening, type Opening } from './openings'
 import { draggedWall, gridAt, snap, type Handle } from './snap'
 
 type Drag = { wall: Wall; handle: Handle; start: Point; pointer: number }
@@ -24,9 +25,9 @@ function hit(point: Point, wall: Wall, zoom: number, touch: boolean): Handle | n
   return gap <= Math.max(wall.thickness / 2, (touch ? 18 : 14) / zoom) ? 'body' : null
 }
 
-/** Intercept only a selected wall before MapControls starts panning. Pointer capture
+/** Intercept a selected wall or opening before MapControls starts panning. Pointer capture
  * keeps a drag alive outside the canvas. Only pointer-up writes to plan history. */
-export function useWallDrag(walls: readonly Wall[], picked: Wall | undefined, onEdit: (walls: Wall[] | null) => void) {
+export function useWallDrag(walls: readonly Wall[], picked: Wall | undefined, onEdit: (walls: Wall[] | null) => void, opening?: Opening) {
   const camera = useRef<OrthographicCamera>(null)
   const active = useRef<Drag | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -41,6 +42,13 @@ export function useWallDrag(walls: readonly Wall[], picked: Wall | undefined, on
       x: camera.position.x + (event.clientX - rect.left - rect.width / 2) / camera.zoom,
       y: camera.position.z + (event.clientY - rect.top - rect.height / 2) / camera.zoom,
     }
+  }
+
+  function slide(wall: Wall, item: Opening, from: Point, to: Point) {
+    const dx = distance(wall.a, project(to, wall)) - distance(wall.a, project(from, wall))
+    const { start, end } = limits(wall, walls)
+    const offset = Math.max(start, Math.min(end - item.width, Math.round((item.offset + dx) * 100) / 100))
+    return withOpening(walls, wall, { ...item, offset })
   }
 
   function cancel() {
@@ -66,6 +74,9 @@ export function useWallDrag(walls: readonly Wall[], picked: Wall | undefined, on
     }
     const start = position(event, camera.current)
     const handle = hit(start, picked, camera.current.zoom, event.pointerType === 'touch')
+    const along = distance(picked.a, project(start, picked))
+    const hitOpening = picked.openings?.find(o => along >= o.offset && along <= o.offset + o.width)
+    if (!splitting && hitOpening !== opening) return
     if (!handle && !(splitting && splitPoint(start, picked, camera.current.zoom))) return
     event.stopPropagation()
     event.currentTarget.focus()
@@ -84,6 +95,7 @@ export function useWallDrag(walls: readonly Wall[], picked: Wall | undefined, on
     }
     if (!drag || drag.pointer !== event.pointerId || drag.wall !== picked) return
     if (distance(drag.start, point) * zoom <= 4) return setPreview(null)
+    if (opening) return setPreview({ drag, next: slide(picked, opening, drag.start, point) })
     const next = draggedWall(picked, drag.handle, delta(drag.start, point), walls, gridAt(zoom))
     setPreview({ drag, next: moveWall(walls, picked, next) })
   }
@@ -103,6 +115,7 @@ export function useWallDrag(walls: readonly Wall[], picked: Wall | undefined, on
       return
     }
     if (distance(drag.start, end) * camera2d.zoom <= 4) return
+    if (opening) return onEdit(slide(picked, opening, drag.start, end))
     const next = draggedWall(picked, drag.handle, delta(drag.start, end), walls, gridAt(camera2d.zoom))
     if (samePoint(next.a, picked.a) && samePoint(next.b, picked.b)) return
     onEdit(moveWall(walls, picked, next))

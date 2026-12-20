@@ -1,3 +1,4 @@
+import { openingError } from './openings'
 import { distance, samePoint, type Point, type Wall } from './model'
 
 const epsilon = 1e-6
@@ -50,7 +51,15 @@ export function splitWall(wall: Wall, cuts: Point[]): Wall[] {
   let a = wall.a
   for (const b of [...points, wall.b]) {
     if (samePoint(a, b)) continue
-    parts.push({ ...wall, id: parts.length ? crypto.randomUUID() : wall.id, a, b })
+    const part = { ...wall, id: parts.length ? crypto.randomUUID() : wall.id, a, b }
+    // Assign each opening once, even when it straddles a cut. Validation rejects that edit.
+    if (wall.openings) {
+      const start = along(a)
+      const end = along(b)
+      part.openings = wall.openings.filter(o => (a === wall.a || o.offset >= start - epsilon)
+        && (b === wall.b || o.offset < end - epsilon)).map(o => ({ ...o, offset: o.offset - start }))
+    }
+    parts.push(part)
     a = b
   }
   return parts
@@ -83,6 +92,7 @@ export function joinWalls(walls: Wall[], previous?: readonly Wall[]) {
       cut(second, point)
     }
   }
-  if (!cuts.size) return walls
-  return walls.flatMap(wall => splitWall(wall, cuts.get(wall) ?? []))
+  const joined = cuts.size ? walls.flatMap(wall => splitWall(wall, cuts.get(wall) ?? [])) : walls
+  if (previous && joined.some(w => w.openings?.some(o => openingError(o, w, joined)))) return null
+  return joined
 }

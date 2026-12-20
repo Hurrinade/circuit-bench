@@ -16,6 +16,14 @@ Circuit Bench opens a place in Build mode. Plan switches to the device and cable
 - **Cutaway** lowers the exterior walls facing the 3D camera to at most 30 cm as you orbit. The selected wall stays full height.
 - Walls save with each floor and share undo and redo with the planner. Build derives the floors and room numbers from the current walls. The older Plan editor still uses its own rooms, devices and cables.
 
+### Doors and windows
+
+- In **2D**, choose **Door** or **Window** and tap a wall. Select an opening and drag it along the wall. The three numbers on the plan give the distance from the wall start, opening width and distance to the end, in centimetres.
+- The inspector edits width, height and distance to the first jamb, measured from the wall’s start. Set a window’s sill height from the floor. For a door, choose the hinge side and **Flip swing** to change which side it opens onto. Press **Apply** to save those changes.
+- Select a wall or opening and choose **Wall elevation** to see it straight on, with the wall start on the left. Add a door or window, or tap an existing one. Drag horizontally to reposition it and vertically to change a window’s sill. **Place** or **Apply** saves one undo step. Back discards pending edits.
+- In **3D**, inspect the framed openings, glass and open door leaves. Room measurements still use the continuous wall footprint, keeping rooms separate across doorways.
+- An opening belongs to one wall segment. Openings cannot share a horizontal span. Splitting a wall keeps each opening on its segment. Cuts through openings and edits that leave insufficient space are rejected. Deleting a wall also removes its openings, and undo restores them together.
+
 ## Plan
 
 - **Places** holds multiple properties, even when signed out. The floor menu adds, renames and removes independent plans with their own boards. Old single-floor plans open as Ground floor.

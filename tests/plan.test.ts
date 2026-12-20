@@ -126,3 +126,18 @@ test('an L-shaped partition deducts the material exactly once from usable floor 
   expect(rooms.find(room => room.area === large)?.perimeter).toBeCloseTo(19)
   expect(total).toBeCloseTo(4.75 ** 2 - 4.75 * 0.12, 5)
 })
+
+test('splitting a wall keeps each opening exactly once at its original position after saving', () => {
+  const door = { id: 'door', kind: 'door', offset: 0.5, width: 0.9, height: 2.1, hinge: 'right', flipped: true } as const
+  const window = { id: 'window', kind: 'window', offset: 3, width: 1.4, height: 1.2, sill: 0.9 } as const
+  const original = { ...shell[0], openings: [door, window] }
+  const crossing = (x: number) => ({ id: 'divider', a: { x, y: 0 }, b: { x, y: 3 }, thickness: 0.12 })
+  const walls = joinWalls([original, crossing(2)], [original])
+  if (!walls) throw new Error('Expected a split between openings')
+  const saved = toSaved({ ...emptyPlan(), walls })
+  const [ground] = floorsOf(saved)
+  expect(ground.walls?.flatMap(w => w.openings ?? [])).toEqual([door, { ...window, offset: 1 }])
+  expect(joinWalls([original, crossing(3.2)], [original])).toBeNull()
+  expect(joinWalls([{ ...original, height: 2 }], [original])).toBeNull()
+  expect(joinWalls([{ ...original, openings: [door, { ...window, offset: 1 }] }], [original])).toBeNull()
+})

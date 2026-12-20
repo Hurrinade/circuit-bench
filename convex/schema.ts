@@ -23,10 +23,17 @@ export const vBoard = v.object({
   tight: v.array(v.string()),
 })
 
+// Offset runs from the wall start to the first jamb. Dimensions are in metres.
+const opening = { id: v.string(), offset: v.number(), width: v.number(), height: v.number() }
+const vOpening = v.union(
+  v.object({ ...opening, kind: v.literal('door'), hinge: v.union(v.literal('left'), v.literal('right')), flipped: v.boolean() }),
+  v.object({ ...opening, kind: v.literal('window'), sill: v.number() }),
+)
+
 /** A straight wall from `a` to `b` along its centre line, in metres. Matches `Wall` in src/sim/model.ts. */
 export const vWall = v.object({
   id: v.string(), a: v.object(point), b: v.object(point),
-  thickness: v.number(), height: v.optional(v.number()),
+  thickness: v.number(), height: v.optional(v.number()), openings: v.optional(v.array(vOpening)),
 })
 
 const floor = {

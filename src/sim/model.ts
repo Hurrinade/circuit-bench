@@ -106,7 +106,7 @@ export function wallBox(wall: Wall, walls: readonly Wall[]) {
   return {
     position: [(wall.a.x + wall.b.x) / 2 + ux * shift, height / 2, (wall.a.y + wall.b.y) / 2 + uy * shift] as const,
     size: [length + before + after, height, wall.thickness] as const,
-    turn: Math.atan2(-uy, ux),
+    turn: Math.atan2(-uy, ux), before,
   }
 }
 

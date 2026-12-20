@@ -1,6 +1,20 @@
 # Circuit Bench
 
-Circuit Bench opens on a floor plan. Use the sidebar to switch places or start an independent practice lesson. Collapse it with Ctrl/Cmd+B.
+Circuit Bench opens a place in Build mode. Plan switches to the device and cable planner for the same floors. Use the sidebar to switch places or start an independent practice lesson. Collapse it with Ctrl/Cmd+B.
+
+## Build
+
+- **Wall** draws connected walls. Tap the start and each corner. Tap the last corner again, tap the first one to close the loop, or press Esc to finish. Choose exterior (25 cm) or interior (12 cm) thickness. Height defaults to 2.6 m.
+- For an exact centre-line length, aim the pointer, type metres (for example `4.2` or `4,2`) and press Enter. On touch, enter the length and tap in the desired direction. With no direction, **Place** builds to the right in plan view.
+- The grid switches between 1 m, 25 cm and 5 cm as you zoom. Points snap to wall ends and centre lines, aligned coordinates and 45° increments. Dashed guides show alignments in 2D.
+- **Select** a wall to edit its length, thickness, height and angle (clockwise from right in 2D). Pick the start (hollow dot), centre or end to keep fixed and press **Apply**. **Delete wall** removes the selected segment.
+- In **2D**, drag a selected wall or its centre handle to move it without changing its length or angle. Drag an endpoint to move that corner. Joined walls follow. Release to save as one undo step, or press Esc to cancel. Choose **Split wall** and tap the cut position to create two editable segments.
+- A wall ending on another splits it at the T. At a crossing both walls split. Each segment retains its height and thickness. Edits that collapse a wall or run directly over another are rejected. Older intersections become shared corners when opened in Build and save with the next wall edit.
+- **2D** and **3D** show the same scene. In 2D, drag empty space to pan. In 3D, drag to orbit and right-drag to pan. Scroll or pinch to zoom in both.
+- Close a wall loop to create a floor in 2D and 3D. **Areas** toggles the plan labels. Tap a floor with **Select** to inspect its area and inside perimeter. Areas exclude the wall footprints. The total uses unrounded values, so it can differ slightly from the sum of the displayed areas.
+- Amber rings mark open ends in 2D. Nearby gaps up to 30 cm show the distance between centre lines. Snap the end onto the other wall to join it. An open partition can be intentional.
+- **Cutaway** lowers the exterior walls facing the 3D camera to at most 30 cm as you orbit. The selected wall stays full height.
+- Walls save with each floor and share undo and redo with the planner. Build derives the floors and room numbers from the current walls. The older Plan editor still uses its own rooms, devices and cables.
 
 ## Plan
 

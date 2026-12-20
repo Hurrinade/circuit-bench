@@ -23,6 +23,12 @@ export const vBoard = v.object({
   tight: v.array(v.string()),
 })
 
+/** A straight wall from `a` to `b` along its centre line, in metres. Matches `Wall` in src/sim/model.ts. */
+export const vWall = v.object({
+  id: v.string(), a: v.object(point), b: v.object(point),
+  thickness: v.number(), height: v.optional(v.number()),
+})
+
 const floor = {
   layout: v.object({
     rooms: v.array(v.object({ ...point, id: v.string(), name: v.string(), w: v.number(), h: v.number() })),
@@ -38,6 +44,8 @@ const floor = {
   boxes: v.record(v.string(), v.record(v.string(), v.object({ terminal: v.string(), entry: v.number(), clamped: v.boolean() }))),
   // Set once the supply is opened and given a board; until then its cables come connected.
   board: v.optional(vBoard),
+  // Walls drawn in the build view. Independent of `layout.rooms`, which the old planner still uses.
+  walls: v.optional(v.array(vWall)),
 }
 
 // The original plan remains the first floor so existing places need no migration.

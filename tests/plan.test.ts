@@ -2,6 +2,9 @@ import { expect, test } from 'bun:test'
 import { emptyPlan } from '../convex/schema'
 import { asPlan, floorsOf, toSaved, type Layout, type Plan } from '../src/plan/model'
 import { metres } from '../src/plan/routes'
+import { joinWalls } from '../src/sim/joins'
+import { detectRooms } from '../src/sim/rooms'
+import { resizeWall } from '../src/sim/model'
 import { runCircuit } from '../src/plan/circuit'
 
 const layout: Layout = {
@@ -25,7 +28,7 @@ test('estimates include each leg of a detour and count each branch once', () => 
   expect(metres(layout, layout.cables.slice(1))).toBe(3)
 })
 
-test('adding a floor preserves earlier wiring and restores both simulated branches after saving', () => {
+test('adding a floor preserves walls and earlier wiring, and restores both simulated branches after saving', () => {
   const seat = (terminal: string, entry = 0) => ({ terminal, entry, clamped: true })
   const lamp = (id: string) => ({
     [id + ':L']: seat('lamp-L'), [id + ':N']: seat('lamp-N'), [id + ':PE']: seat('lamp-PE'),
@@ -37,18 +40,89 @@ test('adding a floor preserves earlier wiring and restores both simulated branch
       ])),
       a: lamp('first'), b: lamp('second'),
     },
+    walls: [{ id: 'w', a: { x: 0, y: 0 }, b: { x: 4, y: 0 }, thickness: 0.25 }],
   }
+  const upstairsWalls = [{ id: 'u', a: { x: 0, y: 0 }, b: { x: 0, y: 3 }, thickness: 0.12, height: 3.1 }]
   const floors = floorsOf(original)
-  floors.push({ ...emptyPlan(), id: 'up', name: 'Upstairs', boxes: { unused: { loose: undefined } } })
+  floors.push({ ...emptyPlan(), id: 'up', name: 'Upstairs', boxes: { unused: { loose: undefined } }, walls: upstairsWalls })
   const saved = toSaved(asPlan(floors))
   expect(saved.floors?.[0].boxes.unused).toEqual({})
   const [ground, upstairs] = floorsOf(saved)
   expect(ground.layout).toEqual(layout)
   expect(upstairs.layout.cables).toHaveLength(0)
   expect(upstairs.name).toBe('Upstairs')
+  expect(ground.walls).toEqual(original.walls)
+  expect(upstairs.walls).toEqual(upstairsWalls)
   const lit = { kind: 'lamp', lit: true, earthed: true }
   expect(runCircuit(ground, {}).states).toEqual({ a: lit, b: lit })
   const j = { ...ground.boxes.j, 'second:L': undefined }
   const opened = runCircuit({ ...ground, boxes: { ...ground.boxes, j } }, {})
   expect(opened.states).toEqual({ a: lit, b: { ...lit, lit: false } })
+})
+
+test('resizing a shared wall keeps both joins intact and rejects a collapsed neighbour', () => {
+  const wall = { id: 'middle', a: { x: 0, y: 0 }, b: { x: 4, y: 0 }, thickness: 0.25 }
+  const walls = [
+    wall,
+    { ...wall, id: 'left', a: { x: 0, y: 3 }, b: { ...wall.a } },
+    { ...wall, id: 'right', a: { ...wall.b }, b: { x: 6, y: 0 } },
+  ]
+  const edit = { length: 6, radians: 0, height: 3.1, thickness: 0.18 }
+  const resized = resizeWall(walls, wall, 'centre', edit)
+  expect(resized).toEqual([
+    { ...wall, a: { x: -1, y: 0 }, b: { x: 5, y: 0 }, height: 3.1, thickness: 0.18 },
+    { ...walls[1], b: { x: -1, y: 0 } },
+    { ...walls[2], a: { x: 5, y: 0 } },
+  ])
+  expect(resizeWall(walls, wall, 'start', edit)).toBeNull()
+  expect(wall.b.x).toBe(4)
+})
+
+test('one stroke through a crossing and a T preserves every branch and its dimensions', () => {
+  const branch = { id: 'branch', a: { x: 2, y: 1 }, b: { x: 2, y: 3 }, thickness: 0.12 }
+  const crossing = { ...branch, id: 'cross', a: { x: 5, y: 0 }, b: { x: 5, y: 4 } }
+  const stroke = { id: 'new', a: { x: 7, y: 1 }, b: { x: 0, y: 1 }, thickness: 0.25, height: 3.1 }
+  const before = [branch, crossing]
+  const walls = joinWalls([...before, stroke], before)
+  if (!walls) throw new Error('Expected two joins')
+  const junction = { x: 5, y: 1 }
+  expect(walls).toEqual([
+    branch,
+    { ...crossing, b: junction }, { ...crossing, id: expect.any(String), a: junction },
+    { ...stroke, b: junction }, { ...stroke, id: expect.any(String), a: junction, b: branch.a },
+    { ...stroke, id: expect.any(String), a: branch.a },
+  ])
+  expect(new Set(walls.map(w => w.id)).size).toBe(walls.length)
+  expect(joinWalls(walls)).toEqual(walls)
+  expect(joinWalls([...walls, { ...stroke, id: 'duplicate' }], walls)).toBeNull()
+})
+
+const shell = [
+  { id: 'north', a: { x: 0, y: 0 }, b: { x: 5, y: 0 }, thickness: 0.25 },
+  { id: 'east', a: { x: 5, y: 0 }, b: { x: 5, y: 5 }, thickness: 0.25 },
+  { id: 'south', a: { x: 5, y: 5 }, b: { x: 0, y: 5 }, thickness: 0.25 },
+  { id: 'west', a: { x: 0, y: 5 }, b: { x: 0, y: 0 }, thickness: 0.25 },
+]
+
+test('a short gap leaves the floor open even if the thick wall meshes touch', () => {
+  const open = detectRooms([...shell.slice(0, 3), { ...shell[3], b: { x: 0, y: 0.05 } }])
+  expect(open.ends).toHaveLength(2)
+  expect(open.rooms).toHaveLength(0)
+  expect(detectRooms(shell).total).toBeCloseTo(4.75 ** 2)
+})
+
+test('an L-shaped partition deducts the material exactly once from usable floor area', () => {
+  const walls = joinWalls([...shell,
+    { id: 'vertical', a: { x: 3, y: 0 }, b: { x: 3, y: 3 }, thickness: 0.12 },
+    { id: 'horizontal', a: { x: 5, y: 3 }, b: { x: 3, y: 3 }, thickness: 0.12 },
+  ])
+  if (!walls) throw new Error('Expected the partition to join both outer walls')
+  const { rooms, total } = detectRooms(walls)
+  expect(rooms).toHaveLength(2)
+  // The larger room loses the top-right rectangle, including both partition legs.
+  const [small, large] = rooms.map(room => room.area).sort((a, b) => a - b)
+  expect(small).toBeCloseTo(1.815 * 2.815, 5)
+  expect(large).toBeCloseTo(4.75 ** 2 - 1.935 * 2.935, 5)
+  expect(rooms.find(room => room.area === large)?.perimeter).toBeCloseTo(19)
+  expect(total).toBeCloseTo(4.75 ** 2 - 4.75 * 0.12, 5)
 })

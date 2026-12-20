@@ -11,9 +11,10 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            { name: 'room-geometry', test: /\/(clipper-lib|polylabel|tinyqueue)\// },
             { name: 'three-core', test: /\/three\/build\/three\.core\.js$/ },
             { name: 'three-renderer', test: /\/three\/build\/three\.module\.js$/ },
-            { name: 'react-three', test: /\/@react-three\/fiber\/|\/three\/examples\/jsm\// },
+            { name: 'react-three', test: /\/@react-three\/(fiber|drei)\/|\/three-stdlib\/|\/three\/examples\/jsm\// },
           ],
         },
       },

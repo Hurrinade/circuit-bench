@@ -2,6 +2,7 @@ import type { Infer } from 'convex/values'
 import { emptyPlan, type vPlan } from '../../convex/schema'
 import type { Connection, Connections } from '../bench/wiring'
 import type { Board } from '../board/model'
+import type { Wall } from '../sim/model'
 
 // A flat plan in grid cells of 0.5 m. Rooms snap to whole cells, devices to half cells so they can sit on walls.
 
@@ -14,17 +15,17 @@ export type Cable = { id: string; from: string; to: string; via?: Point[] }
 export type Layout = { rooms: Room[]; devices: Device[]; cables: Cable[] }
 /** Wiring inside each box, keyed by device id. Wire ids are `${cableId}:${core}`. */
 export type Boxes = Partial<Record<string, Connections<string, string>>>
-/** `board` is the supply's distribution board, once it has one. */
-export type FloorPlan = { layout: Layout; boxes: Boxes; board?: Board }
+/** `board` is the supply's distribution board, once it has one. `walls` come from the build view. */
+export type FloorPlan = { layout: Layout; boxes: Boxes; board?: Board; walls?: Wall[] }
 export type Floor = FloorPlan & { id: string; name: string }
 export type Plan = FloorPlan & { floorName?: string; floors?: Floor[] }
 
-export function floorsOf({ floorName, floors = [], layout, boxes, board }: Plan): Floor[] {
-  return [{ id: 'ground', name: floorName ?? 'Ground floor', layout, boxes, board }, ...floors]
+export function floorsOf({ floorName, floors = [], layout, boxes, board, walls }: Plan): Floor[] {
+  return [{ id: 'ground', name: floorName ?? 'Ground floor', layout, boxes, board, walls }, ...floors]
 }
 
 export function asPlan([first, ...floors]: Floor[]): Plan {
-  return { layout: first.layout, boxes: first.boxes, board: first.board, floorName: first.name, floors }
+  return { layout: first.layout, boxes: first.boxes, board: first.board, walls: first.walls, floorName: first.name, floors }
 }
 
 /** Kinds the user places from the dock. The supply is part of every plan. */
@@ -53,13 +54,14 @@ export function loadPlan(key = firstLocalId): Plan {
   return plan
 }
 
-function saveFloor({ layout, boxes, board }: FloorPlan) {
+function saveFloor({ layout, boxes, board, walls }: FloorPlan) {
   const wired = (connections: Connections<string, string>) =>
     Object.fromEntries(Object.entries(connections).filter((entry): entry is [string, Connection<string>] => entry[1] !== undefined))
   return {
     layout,
     boxes: Object.fromEntries(Object.entries(boxes).flatMap(([id, connections]) => connections ? [[id, wired(connections)]] : [])),
     ...board && { board },
+    ...walls?.length && { walls },
   }
 }
 

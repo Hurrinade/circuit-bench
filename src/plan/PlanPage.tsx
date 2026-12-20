@@ -10,8 +10,10 @@ import { circuits, metres } from './routes'
 import { NoticeLine, useNotice } from '../bench/Notice'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import { Page } from '@/shell/Page'
+import { BuildView } from '../sim/BuildView'
 import { hasBox } from './box'
 import { BoxBench } from './BoxBench'
 import { forCables, newBoard, starterTypes } from '../board/model'
@@ -43,12 +45,20 @@ export function PlanPage({ place }: { place: Flat | null | undefined }) {
   }} />
 }
 
+/** Build draws walls in 2D and 3D. Plan is the older device and cable planner on the same floors. */
+type Mode = 'build' | 'plan'
+const modes = ['build', 'plan'] as const satisfies readonly Mode[]
+
 function PlanEditor({ place, initial, onSave }: { place: Flat; initial: Plan; onSave: (plan: Plan) => Promise<void> }) {
   const history = usePlanHistory(initial, onSave)
-  return <FloorEditor key={history.active} place={place} history={history} />
+  // Kept above the floor editor so switching floors keeps the mode.
+  const [mode, setMode] = useState<Mode>('build')
+  return <FloorEditor key={history.active} place={place} history={history} mode={mode} onMode={setMode} />
 }
 
-function FloorEditor({ place, history }: { place: Flat; history: ReturnType<typeof usePlanHistory> }) {
+type FloorEditorProps = { place: Flat; history: ReturnType<typeof usePlanHistory>; mode: Mode; onMode: (mode: Mode) => void }
+
+function FloorEditor({ place, history, mode, onMode }: FloorEditorProps) {
   const { active, floors, commit, status } = history
   const plan = floors.find(f => f.id === active) ?? floors[0]
   const [tool, setTool] = useState<Tool>('select')
@@ -176,6 +186,41 @@ function FloorEditor({ place, history }: { place: Flat; history: ReturnType<type
     </div>
   )
 
+  const title = <>
+    <span className="max-w-40 truncate text-base max-sm:max-w-20">{place.name}</span>
+    <ChevronRight className="size-4 shrink-0 text-muted" />
+    <FloorMenu floor={plan} floors={floors} onSelect={history.select}
+      onAdd={name => {
+        const id = crypto.randomUUID()
+        commit({ floors: [...floors, { ...emptyPlan(), id, name }], active: id })
+      }}
+      onRename={name => save({ ...plan, name })}
+      onDelete={() => {
+        const remaining = floors.filter(f => f !== plan)
+        commit({ floors: remaining, active: remaining[0].id })
+      }} />
+    <span className="ml-auto shrink-0 text-[11px] max-[360px]:hidden font-normal text-muted sm:hidden">{status === 'saved' ? place.local ? 'Local' : 'Saved' : status === 'saving' ? 'Saving…' : 'Unsaved'}</span>
+  </>
+
+  const modeTabs = (
+    <Tabs value={mode} onValueChange={value => onMode(modes.find(m => m === value) ?? mode)} className="mr-2">
+      <TabsList>
+        <TabsTrigger value="build">Build</TabsTrigger>
+        <TabsTrigger value="plan">Plan</TabsTrigger>
+      </TabsList>
+    </Tabs>
+  )
+
+  if (mode === 'build') {
+    return (
+      <Page title={title} actions={<div className="flex items-center gap-x-1">{modeTabs}{edits}</div>}>
+        <section aria-label="Build" className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-viewport">
+          <BuildView walls={plan.walls ?? []} onChange={walls => save({ ...plan, walls })} />
+        </section>
+      </Page>
+    )
+  }
+
   const open = layout.devices.find((device) => device.id === openId)
   if (open?.kind === 'supply' && plan.board) {
     return (
@@ -210,21 +255,8 @@ function FloorEditor({ place, history }: { place: Flat; history: ReturnType<type
   }
 
   return (
-    <Page title={<>
-      <span className="max-w-40 truncate text-base max-sm:max-w-20">{place.name}</span>
-      <ChevronRight className="size-4 shrink-0 text-muted" />
-      <FloorMenu floor={plan} floors={floors} onSelect={history.select}
-        onAdd={name => {
-          const id = crypto.randomUUID()
-          commit({ floors: [...floors, { ...emptyPlan(), id, name }], active: id })
-        }}
-        onRename={name => save({ ...plan, name })}
-        onDelete={() => {
-          const remaining = floors.filter(f => f !== plan)
-          commit({ floors: remaining, active: remaining[0].id })
-        }} />
-      <span className="ml-auto shrink-0 text-[11px] max-[360px]:hidden font-normal text-muted sm:hidden">{status === 'saved' ? place.local ? 'Local' : 'Saved' : status === 'saving' ? 'Saving…' : 'Unsaved'}</span>
-    </>} actions={<div className="flex flex-wrap items-center gap-x-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:[&_button]:max-w-9">
+    <Page title={title} actions={<div className="flex flex-wrap items-center gap-x-1 max-sm:w-full max-sm:justify-between max-sm:gap-0 max-sm:[&_button]:max-w-9">
+      {modeTabs}
       <Button aria-pressed={explorer} aria-label="Explorer" variant="ghost" className={cn('px-2', explorer && 'text-accent')} onClick={() => setExplorer(!explorer)}>
         <FolderTree className="size-4" /><span className="hidden xl:inline">Explorer</span>
       </Button>

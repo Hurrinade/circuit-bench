@@ -127,18 +127,25 @@ test('an L-shaped partition deducts the material exactly once from usable floor 
   expect(total).toBeCloseTo(4.75 ** 2 - 4.75 * 0.12, 5)
 })
 
-test('splitting a wall keeps each device and opening exactly once at its original position after saving', () => {
+test('splitting a wall preserves cuts, devices and openings at their original positions after saving', () => {
   const door = { id: 'door', kind: 'door', offset: 0.5, width: 0.9, height: 2.1, hinge: 'right', flipped: true } as const
   const window = { id: 'window', kind: 'window', offset: 3, width: 1.4, height: 1.2, sill: 0.9 } as const
   const socket = { id: 'outlet', label: 'O1', kind: 'outlet', face: -1, offset: 3.5, height: 0.3 } as const
-  const original = { ...shell[0], openings: [door, window], mounts: [socket] }
+  const box = { id: 'box', label: 'J1', kind: 'junction', face: -1, offset: 2.5, height: 2.2,
+    recess: { diameter: 0.068, depth: 0.05 } } as const
+  const channel = { id: 'cut', from: 'box', to: 'outlet', via: [{ x: 2.5, y: 0.3 }], width: 0.025, depth: 0.02 }
+  const original = { ...shell[0], openings: [door, window], mounts: [socket, box], channels: [channel] }
   const crossing = (x: number) => ({ id: 'divider', a: { x, y: 0 }, b: { x, y: 3 }, thickness: 0.12 })
   const walls = joinWalls([original, crossing(2)], [original])
   if (!walls) throw new Error('Expected a split between openings')
   const saved = toSaved({ ...emptyPlan(), walls })
   const [ground] = floorsOf(saved)
   expect(ground.walls?.flatMap(w => w.openings ?? [])).toEqual([door, { ...window, offset: 1 }])
-  expect(ground.walls?.flatMap(w => w.mounts ?? [])).toEqual([{ ...socket, offset: 1.5 }])
+  expect(ground.walls?.flatMap(w => w.mounts ?? [])).toEqual([{ ...socket, offset: 1.5 }, { ...box, offset: 0.5 }])
+  expect(ground.walls?.flatMap(w => w.channels ?? [])).toEqual([{ ...channel, via: [{ x: 0.5, y: 0.3 }] }])
+  expect(joinWalls([original, crossing(2.75)], [original])).toBeNull()
+  const acrossWindow = { ...channel, via: [{ x: 2.5, y: 1.2 }, { x: 3.5, y: 1.2 }] }
+  expect(joinWalls([{ ...original, channels: [acrossWindow] }], [original])).toBeNull()
   expect(joinWalls([{ ...original, openings: [] }, crossing(3.5)], [original])).toBeNull()
   expect(joinWalls([{ ...original, openings: [door, { ...window, sill: 0.3 }] }], [original])).toBeNull()
   expect(joinWalls([original, crossing(3.2)], [original])).toBeNull()

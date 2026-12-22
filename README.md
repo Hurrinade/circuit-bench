@@ -32,6 +32,15 @@ Circuit Bench opens a place in Build mode. Plan switches to the device and cable
 - In **3D**, select a label or zoom in to inspect the plate. Wall edits carry devices with their wall. The editor rejects collisions with openings, junctions and other plates on the same face.
 - These are placement targets in Build. Wiring and circuit tests still use the separate Plan editor.
 
+### Drilling and channels
+
+- Select a wall or a placed device and open **Cuts**. Choose the wall face. Both **2D** and **3D** use the same cuts. The work view hides the plates to expose the wall underneath.
+- **Drill** targets a device centre. Set diameter and depth in millimetres. In 2D tap **Drill recess**. In 3D hold **Hold to drill** until complete. Releasing early cancels the cut. Tap a drilled device to inspect the recess.
+- **Channel** starts at a device. Tap bends to set horizontal and vertical legs, then tap another device on that face. The last connection goes horizontally first when it needs a bend. **Undo point** steps back through the draft. Set width and depth and tap **Cut channel**.
+- For hands-on cutting, switch the marked route to **3D**, or mark it with **Chaser** there. Drag from the tool along each guide to finish. You can lift and resume at the tool. Leaving the work view discards unfinished work.
+- **Select** a channel or recess to inspect or remove it. Completed cuts save with the floor and support undo and redo. Recesses belong to their devices. Remove connected channels before moving or deleting a device. Channels stay on one face of one wall segment. Wall splits that would separate endpoints or cross a channel are blocked.
+- Dimensions are simulator presets. Cuts model the geometry only. Cables and circuit tests remain in Plan.
+
 ## Plan
 
 - **Places** holds multiple properties, even when signed out. The floor menu adds, renames and removes independent plans with their own boards. Old single-floor plans open as Ground floor.

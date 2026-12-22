@@ -1,10 +1,11 @@
 import { BrickWall, DoorOpen, PanelsTopLeft, MousePointer2, X, type LucideIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import { NoticeLine, useNotice } from '../bench/Notice'
+import { linked } from './cuts'
 import { DeviceEditor, deviceTools } from './DeviceEditor'
 import { fittings, mountError, newMount, snapMount, type Mount, type MountKind } from './mounts'
 import { OpeningEditor } from './OpeningEditor'
@@ -15,6 +16,8 @@ import { detectRooms, formatArea, type Room } from './rooms'
 import { useWallDrag } from './useWallDrag'
 import { Scene, type Chain, type Tool, type View } from './Scene'
 import { WallInspector } from './WallInspector'
+
+const CutEditor = lazy(() => import('./CutEditor'))
 
 const tools = [
   { id: 'select', label: 'Select', icon: MousePointer2 },
@@ -52,7 +55,7 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
 
   const mountedOn = walls.find(w => w.mounts?.some(m => m.id === selected))
   const mount = mountedOn?.mounts?.find(m => m.id === selected)
-  const [electrical, setElectrical] = useState(false)
+  const [panel, setPanel] = useState<'openings' | 'devices' | 'cuts'>('openings')
   const [repeat, setRepeat] = useState(false)
   const [heights, setHeights] = useState<Partial<Record<MountKind, number>>>({})
   const deviceTool = deviceTools.find(t => t.id === tool)?.id
@@ -71,7 +74,7 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
     const next = joinWalls(edit, walls)
     if (!next) {
       notify(edit.some(w => w.mounts?.length || w.openings?.length)
-        ? 'Check for overlapping walls, devices or openings.'
+        ? 'Check for overlapping walls, devices, openings or cuts.'
         : 'Walls cannot overlap along the same line.')
       return
     }
@@ -107,13 +110,15 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
   }
 
   function deleteMount(wall: Wall, item: Mount) {
+    if (linked(wall, item)) return notify('Remove the connected channels in Cuts first.')
     onChange(walls.map(w => w === wall ? { ...w, mounts: w.mounts?.filter(m => m.id !== item.id) } : w))
     setElevationId(undefined)
     choose('select')
   }
 
-  function showElevation(wall: Wall, devices = false) {
-    setElectrical(devices)
+  function showElevation(wall: Wall, next: typeof panel = 'openings') {
+    clearNotice()
+    setPanel(next)
     setElevationId(wall.id)
   }
 
@@ -171,10 +176,19 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
   return (
     <div className="@container relative h-full">
       {elevation && <div className="absolute inset-0 z-30 bg-viewport">
-        {electrical ? <DeviceEditor elevation wall={elevation} walls={walls} rooms={rooms} initial={mount ?? elevation.mounts?.[0]}
-          onClose={() => setElevationId(undefined)} onToggle={() => setElectrical(false)}
+        <NoticeLine notice={notice} className="absolute inset-x-1 top-24 z-20 bg-background/90" />
+        {panel === 'cuts' ? <Suspense fallback={<p className="p-3 text-xs text-muted">Loading tools…</p>}>
+          <CutEditor key={elevation.id} wall={elevation} walls={walls} rooms={rooms} initial={mount}
+            start3d={view === '3d'} onClose={() => setElevationId(undefined)} onDevices={() => setPanel('devices')}
+            onSave={next => commit(walls.map(w => w === elevation ? next : w))} />
+        </Suspense>
+        : panel === 'devices' ? <DeviceEditor onCuts={device => {
+          setSelected(device?.id ?? elevation.id)
+          showElevation(elevation, 'cuts')
+        }} elevation wall={elevation} walls={walls} rooms={rooms} initial={mount ?? elevation.mounts?.[0]}
+          onClose={() => setElevationId(undefined)} onToggle={() => setPanel('openings')}
           onSave={item => saveMount(elevation, item)} onDelete={item => deleteMount(elevation, item)} />
-        : <OpeningEditor elevation wall={elevation} onDevices={() => setElectrical(true)} walls={walls} initial={opening ?? elevation.openings?.[0]}
+        : <OpeningEditor elevation wall={elevation} onDevices={() => setPanel('devices')} onCuts={() => showElevation(elevation, 'cuts')} walls={walls} initial={opening ?? elevation.openings?.[0]}
           onClose={() => setElevationId(undefined)}
           onSave={item => saveOpening(elevation, item)} onDelete={item => deleteOpening(elevation, item)} />}
       </div>}
@@ -241,13 +255,13 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
             }}
             floor={floor} drag={drag} cutaway={view === '3d' && cutaway} showAreas={showAreas} onPlace={place} onSelect={setSelected} onFinish={() => setChain(null)}
             onLength={length => chain && setChain({ ...chain, length })} />
-          {picked && <WallInspector key={picked.id} wall={picked} walls={walls}
+          {picked && <WallInspector key={picked.id} onCuts={() => showElevation(picked, 'cuts')} wall={picked} walls={walls}
             onElevation={() => showElevation(picked)} onChange={commit} onDelete={remove} onClose={() => setSelected(null)} />}
           {host && opening && <OpeningEditor key={opening.id} initial={opening} elevation={false} wall={host} walls={walls}
             onElevation={() => showElevation(host)} onClose={() => setSelected(null)}
             onSave={item => saveOpening(host, item)} onDelete={item => deleteOpening(host, item)} />}
-          {mountedOn && mount && <DeviceEditor key={mount.id} initial={mount} wall={mountedOn} walls={walls} rooms={rooms}
-            onClose={() => choose('select')} onToggle={() => showElevation(mountedOn, true)}
+          {mountedOn && mount && <DeviceEditor key={mount.id} onCuts={() => showElevation(mountedOn, 'cuts')} initial={mount} wall={mountedOn} walls={walls} rooms={rooms}
+            onClose={() => choose('select')} onToggle={() => showElevation(mountedOn, 'devices')}
             onSave={item => saveMount(mountedOn, item)} onDelete={item => deleteMount(mountedOn, item)} />}
           {inspected && <aside aria-label="Room properties" className="grid shrink-0 grid-cols-2 gap-3 border-t bg-surface p-3 text-xs @min-[42rem]:w-52 @min-[42rem]:grid-cols-1 @min-[42rem]:content-start @min-[42rem]:gap-4 @min-[42rem]:border-t-0 @min-[42rem]:border-l @min-[42rem]:p-4">
             <div className="col-span-full flex items-center justify-between">

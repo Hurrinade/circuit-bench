@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
+import { cutError, linked } from './cuts'
 import { decimal, distance, parseDecimal, wallHeight, type Wall } from './model'
 import { wallFaces, fittings, mountError, newMount, snapMount, type Mount, type MountKind } from './mounts'
 import { WallDrawing } from './OpeningEditor'
@@ -22,6 +23,7 @@ type Props = {
   initial?: Mount
   elevation?: boolean
   onToggle: () => void
+  onCuts: (device?: Mount) => void
   onClose: () => void
   onSave: (item: Mount) => void
   onDelete: (item: Mount) => void
@@ -31,7 +33,7 @@ function fields(item: Mount) {
   return { item, along: decimal(item.offset * 100), above: decimal(item.height * 100), label: item.label }
 }
 
-export function DeviceEditor({ wall, walls, rooms, initial, elevation, onToggle, onClose, onSave, onDelete }: Props) {
+export function DeviceEditor({ wall, walls, rooms, initial, elevation, onToggle, onCuts, onClose, onSave, onDelete }: Props) {
   const centre = distance(wall.a, wall.b) / 2
   function fresh(kind: MountKind, face: Mount['face']) {
     return newMount(kind, walls, face, centre)
@@ -50,9 +52,10 @@ export function DeviceEditor({ wall, walls, rooms, initial, elevation, onToggle,
     height: above === base.above ? item.height : parseDecimal(above) / 100,
   }
   const original = wall.mounts?.find(o => o.id === item.id)
-  const unchanged = original && original.offset === next.offset && original.height === next.height &&
-    original.face === next.face && original.label === next.label
-  const error = mountError(next, wall, walls)
+  const moved = original && (original.face !== next.face || original.offset !== next.offset || original.height !== next.height)
+  const unchanged = original && !moved && original.label === next.label
+  const error = mountError(next, wall, walls) ?? (moved && linked(wall, original) ? 'Remove connected channels in Cuts before moving the device.'
+    : cutError({ ...wall, mounts: [...(wall.mounts ?? []).filter(m => m.id !== next.id), next] }, walls))
   const preview = Number.isFinite(next.offset) && Number.isFinite(next.height) &&
     next.offset >= 0 && next.offset <= centre * 2 && next.height >= 0 && next.height <= (wall.height ?? wallHeight) ? next : item
   const faces = wallFaces(wall, preview.offset, rooms)
@@ -73,6 +76,7 @@ export function DeviceEditor({ wall, walls, rooms, initial, elevation, onToggle,
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold">{title}</h2>
         <Button variant="ghost" className="-my-2 px-1 text-xs text-accent" onClick={onToggle}>Wall elevation</Button>
+        <Button variant="ghost" className="-my-2 px-1 text-xs text-accent" onClick={() => onCuts(original)}>Cuts</Button>
         <Button size="icon" variant="ghost" aria-label="Close device properties" className="-my-2 -mr-2 size-8" onClick={onClose}><X className="size-4" /></Button>
       </div>
       <div className="flex min-h-7 items-center justify-between text-muted">Wall face{faceTabs}</div>
@@ -96,9 +100,10 @@ export function DeviceEditor({ wall, walls, rooms, initial, elevation, onToggle,
   </form>
   if (!elevation) return controls
   return <div className="flex h-full flex-col" onKeyDown={event => { if (event.key === 'Escape') onClose() }}>
-    <div className="flex items-center justify-between gap-2 border-b bg-surface px-2 py-1 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-1 border-b bg-surface px-2 py-1 text-xs">
       <Button autoFocus variant="ghost" className="gap-1 px-1 text-xs" onClick={onClose}><ArrowLeft className="size-4" />Back</Button>
       <Button variant="ghost" className="px-1 text-xs" onClick={onToggle}>Openings</Button>
+      <Button variant="ghost" className="-my-2 px-1 text-xs text-accent" onClick={() => onCuts(original)}>Cuts</Button>
       {faceTabs}
     </div>
     <div className="flex gap-1 border-b bg-surface px-1 py-1">

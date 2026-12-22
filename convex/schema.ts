@@ -35,6 +35,13 @@ const vMount = v.object({
   id: v.string(), label: v.string(),
   kind: v.union(v.literal('outlet'), v.literal('switch'), v.literal('junction')),
   offset: v.number(), height: v.number(), face: v.union(v.literal(1), v.literal(-1)),
+  recess: v.optional(v.object({ diameter: v.number(), depth: v.number() })),
+})
+
+// Endpoints refer to mounts on one face. Bends are metres along the wall and above the floor.
+const vChannel = v.object({
+  id: v.string(), from: v.string(), to: v.string(), via: v.array(v.object(point)),
+  width: v.number(), depth: v.number(),
 })
 
 /** A straight wall from `a` to `b` along its centre line, in metres. Matches `Wall` in src/sim/model.ts. */
@@ -42,6 +49,7 @@ export const vWall = v.object({
   id: v.string(), a: v.object(point), b: v.object(point),
   thickness: v.number(), height: v.optional(v.number()), openings: v.optional(v.array(vOpening)),
   mounts: v.optional(v.array(vMount)),
+  channels: v.optional(v.array(vChannel)),
 })
 
 const floor = {

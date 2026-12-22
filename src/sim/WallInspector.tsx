@@ -19,10 +19,11 @@ type Props = {
   onChange: (walls: Wall[]) => void
   onElevation: () => void
   onDelete: () => void
+  onCuts: () => void
   onClose: () => void
 }
 
-export function WallInspector({ wall, walls, onChange, onElevation, onDelete, onClose }: Props) {
+export function WallInspector({ wall, walls, onChange, onElevation, onDelete, onCuts, onClose }: Props) {
   const [fixed, setFixed] = useState<Anchor>('start')
   const length = distance(wall.a, wall.b)
   const radians = angle(wall.a, wall.b)
@@ -52,7 +53,8 @@ export function WallInspector({ wall, walls, onChange, onElevation, onDelete, on
     }} className="flex max-h-[65%] shrink-0 flex-col gap-3 overflow-y-auto border-t bg-surface p-3 text-xs @min-[42rem]:max-h-full @min-[42rem]:w-56 @min-[42rem]:border-t-0 @min-[42rem]:border-l @min-[42rem]:p-4">
       <div className="flex items-center justify-between">
         <h2 className="text-sm font-semibold">Wall</h2>
-        <Button variant="ghost" className="-my-2 px-2 text-xs text-accent" onClick={onElevation}>Wall elevation</Button>
+        <Button variant="ghost" className="-my-2 px-1 text-xs text-accent" onClick={onElevation}>Wall elevation</Button>
+        <Button variant="ghost" className="-my-2 px-1 text-xs text-accent" onClick={onCuts}>Cuts</Button>
         <Button size="icon" variant="ghost" aria-label="Close wall properties" className="-my-2 -mr-2 size-8" onClick={onClose}><X className="size-4" /></Button>
       </div>
       <div className="grid grid-cols-2 gap-2 @min-[42rem]:grid-cols-1 @min-[42rem]:gap-3">

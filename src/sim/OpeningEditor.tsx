@@ -4,9 +4,10 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
+import { cutError } from './cuts'
 import { decimal, distance, formatLength, parseDecimal, wallHeight, type Wall } from './model'
 import { overlapsOpening } from './mounts'
-import { limits, newOpening, openingError, sill, type Opening } from './openings'
+import { withOpening, limits, newOpening, openingError, sill, type Opening } from './openings'
 
 const fields = [
   { id: 'width', label: 'Width' }, { id: 'height', label: 'Height' },
@@ -27,13 +28,14 @@ type Props = {
   elevation: boolean
   onElevation?: () => void
   onDevices?: () => void
+  onCuts?: () => void
   onClose: () => void
   onSave: (item: Opening) => void
   onDelete: (item: Opening) => void
 }
 
 /** Both views keep edits local until Apply. Undo and plan dragging replace the source wall. */
-export function OpeningEditor({ wall, walls, initial, elevation, onElevation, onDevices, onClose, onSave, onDelete }: Props) {
+export function OpeningEditor({ wall, walls, initial, elevation, onElevation, onDevices, onCuts, onClose, onSave, onDelete }: Props) {
   const length = distance(wall.a, wall.b)
   function draft(source = initial ?? newOpening('door', wall, walls)) {
     return { wall, source, fields: values(source) }
@@ -51,6 +53,7 @@ export function OpeningEditor({ wall, walls, initial, elevation, onElevation, on
   const item: Opening = source.kind === 'door' ? { ...source, ...dimensions } : { ...source, ...dimensions, sill: metres('sill') }
   const blocked = wall.mounts?.find(m => overlapsOpening(m, item))
   const error = openingError(item, wall, walls) ?? (blocked && 'The opening overlaps ' + blocked.label + '.')
+    ?? cutError(withOpening([wall], wall, item)[0], walls)
   const unchanged = original && original.width === item.width && original.height === item.height && original.offset === item.offset &&
     (original.kind === 'door' ? item.kind === 'door' && item.hinge === original.hinge && item.flipped === original.flipped
       : item.kind === 'window' && original.sill === item.sill)
@@ -105,13 +108,14 @@ export function OpeningEditor({ wall, walls, initial, elevation, onElevation, on
   return <div className="flex h-full flex-col" onKeyDown={event => {
     if (event.key === 'Escape') onClose()
   }}>
-    <div className="flex items-center justify-between gap-2 border-b bg-surface px-2 py-1 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-1 border-b bg-surface px-2 py-1 text-xs">
       <Button autoFocus variant="ghost" className="gap-1 px-1 text-xs" onClick={onClose}><ArrowLeft className="size-4" />Back<span className="hidden @min-[26rem]:inline"> to plan</span></Button>
       <span className="hidden font-mono text-muted @min-[38rem]:inline">{formatLength(length)} × {formatLength(wall.height ?? wallHeight)}</span>
       <div className="flex gap-0.5">{(['door','window'] as const).map(kind => <Button key={kind} variant="ghost"
         className="px-1 text-xs capitalize aria-pressed:bg-accent/15 aria-pressed:text-accent" aria-pressed={!original && item.kind === kind}
         onClick={() => setEdit(draft(newOpening(kind, wall, walls)))}>+ {kind}</Button>)}
         <Button variant="ghost" className="px-1 text-xs text-accent" onClick={onDevices}>Devices</Button>
+        <Button variant="ghost" className="-my-2 px-1 text-xs text-accent" onClick={onCuts}>Cuts</Button>
       </div>
     </div>
     <p className="px-3 py-1.5 text-xs text-muted">Tap an opening to edit it. Drag to position.</p>

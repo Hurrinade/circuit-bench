@@ -1,3 +1,4 @@
+import { cutError } from './cuts'
 import { mountError } from './mounts'
 import { openingError } from './openings'
 import { distance, samePoint, type Point, type Wall } from './model'
@@ -17,7 +18,7 @@ function cross(a: Point, b: Point) {
 }
 
 /** Closest point on the finite centre line, including its ends. */
-export function project(point: Point, wall: Wall): Point {
+export function project(point: Point, wall: Pick<Wall, 'a' | 'b'>): Point {
   const d = delta(wall.a, wall.b)
   const p = delta(wall.a, point)
   const t = (p.x * d.x + p.y * d.y) / (d.x * d.x + d.y * d.y)
@@ -62,6 +63,9 @@ export function splitWall(wall: Wall, cuts: Point[]): Wall[] {
     }
     if (wall.openings) part.openings = rebase(wall.openings)
     if (wall.mounts) part.mounts = rebase(wall.mounts)
+    // Keep a route with its start. A split separating the endpoints fails validation.
+    if (wall.channels) part.channels = wall.channels.filter(c => part.mounts?.some(m => m.id === c.from))
+      .map(c => ({ ...c, via: c.via.map(p => ({ ...p, x: p.x - start })) }))
     parts.push(part)
     a = b
   }
@@ -98,5 +102,6 @@ export function joinWalls(walls: Wall[], previous?: readonly Wall[]) {
   const joined = cuts.size ? walls.flatMap(wall => splitWall(wall, cuts.get(wall) ?? [])) : walls
   if (previous && joined.some(w => w.openings?.some(o => openingError(o, w, joined)))) return null
   if (previous && joined.some(w => w.mounts?.some(m => mountError(m, w, joined)))) return null
+  if (joined.some(w => cutError(w, joined))) return null
   return joined
 }

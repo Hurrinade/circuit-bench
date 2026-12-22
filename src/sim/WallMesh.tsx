@@ -4,6 +4,7 @@ import { Fragment, useRef, useState } from 'react'
 import { Raycaster, Vector3, type Group, type Object3D } from 'three'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { CutSolid } from './CutSolid'
 import { DeviceSymbol } from './DeviceEditor'
 import { fittings, type Mount } from './mounts'
 import { decimal, distance, wallBox, type Point, type Wall } from './model'
@@ -35,6 +36,7 @@ export function WallMesh({ wall, walls, selected, plan, pixels, outward, onSelec
   const active = openings.find(o => o.id === selected)
   const picked = selected === wall.id
   const devices = wall.mounts ?? []
+  const cut = !plan && (!!wall.channels?.length || devices.some(m => m.recess))
   const inspecting = devices.some(m => m.id === selected)
   const full = useRef<Group>(null)
   const low = useRef<Group>(null)
@@ -76,7 +78,9 @@ export function WallMesh({ wall, walls, selected, plan, pixels, outward, onSelec
   }
   return <group position={[wall.a.x, 0, wall.a.y]} rotation-y={box.turn}>
     <group ref={full}>
-      {sides(height, openings)}
+      {cut ? <group onClick={select(wall.id)}>
+        <CutSolid wall={wall} start={start} length={length} color={picked ? accent : plaster} />
+      </group> : sides(height, openings)}
       {devices.map((m, i) => {
         if (!plan) return <group key={m.id} position={[m.offset, m.height, m.face * depth / 2]}
           rotation-y={m.face === 1 ? 0 : Math.PI} onClick={select(m.id)}>
@@ -103,7 +107,7 @@ export function WallMesh({ wall, walls, selected, plan, pixels, outward, onSelec
       })}
       {openings.map(o => (
         <group key={o.id} position-x={o.offset}>
-          {!plan && <>
+          {!plan && !cut && <>
             {block(0, o.width, 0, sill(o))}
             {block(0, o.width, sill(o) + o.height, height)}
           </>}
@@ -123,7 +127,7 @@ export function WallMesh({ wall, walls, selected, plan, pixels, outward, onSelec
   </group>
 }
 
-function OpeningMesh({ item, depth, plan, selected }: { item: Opening; depth: number; plan: boolean; selected: boolean }) {
+export function OpeningMesh({ item, depth, plan, selected }: { item: Opening; depth: number; plan: boolean; selected: boolean }) {
   const { width, height } = item
   const color = selected ? accent : plaster
   const frame = Math.min(0.045, width / 5, height / 5)

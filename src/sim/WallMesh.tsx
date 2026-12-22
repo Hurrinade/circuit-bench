@@ -1,7 +1,11 @@
 import { Html } from '@react-three/drei'
 import { useFrame, type ThreeEvent } from '@react-three/fiber'
-import { Fragment, useRef } from 'react'
-import type { Group } from 'three'
+import { Fragment, useRef, useState } from 'react'
+import { Raycaster, Vector3, type Group, type Object3D } from 'three'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { DeviceSymbol } from './DeviceEditor'
+import { fittings, type Mount } from './mounts'
 import { decimal, distance, wallBox, type Point, type Wall } from './model'
 import { sill, type Opening } from './openings'
 
@@ -10,6 +14,7 @@ type Props = {
   walls: readonly Wall[]
   selected?: string
   plan: boolean
+  pixels: number | null
   outward?: Point
   onSelect?: (id: string) => void
 }
@@ -17,30 +22,35 @@ type Props = {
 const accent = '#a9dcff'
 const plaster = '#e7e4dc'
 
+function visible(object: Object3D): boolean {
+  return object.visible && (!object.parent || visible(object.parent))
+}
+
 /** In wall coordinates x starts at the first corner and y at the floor.
  * Keep the lintel and sill in 3D only, so the plan shows a clear opening. */
-export function WallMesh({ wall, walls, selected, plan, outward, onSelect }: Props) {
+export function WallMesh({ wall, walls, selected, plan, pixels, outward, onSelect }: Props) {
   const box = wallBox(wall, walls)
   const [length, height, depth] = box.size
   const openings = wall.openings ?? []
   const active = openings.find(o => o.id === selected)
   const picked = selected === wall.id
+  const devices = wall.mounts ?? []
+  const inspecting = devices.some(m => m.id === selected)
   const full = useRef<Group>(null)
   const low = useRef<Group>(null)
   useFrame(({ camera }) => {
-    if (!full.current || !low.current) return
-    const front = !picked && !active && !!outward && (camera.position.x - box.position[0]) * outward.x
+    // Leaving cutaway unmounts the low mesh. Restore the full wall on that frame too.
+    if (!full.current) return
+    const front = !picked && !inspecting && !active && !!outward && (camera.position.x - box.position[0]) * outward.x
       + (camera.position.z - box.position[2]) * outward.y > 0
     full.current.visible = !front
-    low.current.visible = front
+    if (low.current) low.current.visible = front
   })
 
   function select(id: string) {
     return onSelect ? (event: ThreeEvent<MouseEvent>) => {
       // Three's raycaster also hits hidden groups in the cutaway.
-      let visible = true
-      event.object.traverseAncestors(parent => { if (!parent.visible) visible = false })
-      if (event.delta > 4 || !visible) return
+      if (event.delta > 4 || !visible(event.object)) return
       event.stopPropagation()
       onSelect(id)
     } : undefined
@@ -67,6 +77,30 @@ export function WallMesh({ wall, walls, selected, plan, outward, onSelect }: Pro
   return <group position={[wall.a.x, 0, wall.a.y]} rotation-y={box.turn}>
     <group ref={full}>
       {sides(height, openings)}
+      {devices.map((m, i) => {
+        if (!plan) return <group key={m.id} position={[m.offset, m.height, m.face * depth / 2]}
+          rotation-y={m.face === 1 ? 0 : Math.PI} onClick={select(m.id)}>
+          <Plate item={m} selected={selected === m.id} pixels={pixels ?? 50} />
+          {pixels && fittings[m.kind].size * pixels < 18 && <PlateLabel item={m} selected={selected === m.id} onSelect={onSelect} />}
+        </group>
+        if (!pixels) return null
+        // At plan scale, stacked devices share a position. Fan their symbols out from the face.
+        const row = devices.slice(0, i).filter(o => o.face === m.face && Math.abs(o.offset - m.offset) * pixels < 24).length
+        const z = m.face * (depth / 2 + (17 + row * 26) / pixels)
+        const chosen = selected === m.id
+        return <group key={m.id} position={[m.offset, height + 0.1, z]}>
+          <mesh onClick={select(m.id)}>
+            <boxGeometry args={[26 / pixels, 0.01, 26 / pixels]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+          </mesh>
+          <Html center wrapperClass="pointer-events-none" zIndexRange={[6, 5]}>
+            <svg viewBox="-12 -12 24 24" className={chosen ? 'size-6 rounded-full text-accent ring-2 ring-accent ring-offset-2 ring-offset-viewport' : 'size-6 text-foreground'}>
+              <DeviceSymbol kind={m.kind} />
+            </svg>
+            {chosen && <span className="absolute top-full left-1/2 mt-1 -translate-x-1/2 rounded-sm bg-background/90 px-1 font-mono text-xs whitespace-nowrap text-accent">{m.label}</span>}
+          </Html>
+        </group>
+      })}
       {openings.map(o => (
         <group key={o.id} position-x={o.offset}>
           {!plan && <>
@@ -136,4 +170,66 @@ function OpeningMesh({ item, depth, plan, selected }: { item: Opening; depth: nu
       <lineBasicMaterial color={color} toneMapped={false} />
     </lineSegments>}
   </>
+}
+
+/** The local +z axis points out of the selected wall face. */
+function Plate({ item, selected, pixels }: { item: Mount; selected: boolean; pixels: number }) {
+  const size = fittings[item.kind].size
+  const color = selected ? accent : plaster
+  const target = Math.max(size, Math.min(0.32, 22 / pixels))
+  return <>
+    <mesh position-z={0.002}>
+      <boxGeometry args={[target, target, 0.003]} />
+      <meshBasicMaterial transparent opacity={0} depthWrite={false} />
+    </mesh>
+    <mesh position-z={0.007}>
+      <boxGeometry args={[size, size, 0.014]} />
+      <meshStandardMaterial color={color} />
+    </mesh>
+    {selected && <mesh position-z={0.001}>
+      <boxGeometry args={[size + 0.03, size + 0.03, 0.001]} />
+      <meshBasicMaterial color={accent} toneMapped={false} />
+    </mesh>}
+    {item.kind === 'outlet' ? <>
+      <mesh position-z={0.015}>
+        <circleGeometry args={[0.029, 32]} />
+        <meshStandardMaterial color="#b4afa5" />
+      </mesh>
+      {[-0.0095, 0.0095].map(x => <mesh key={x} position={[x, 0, 0.016]}>
+        <circleGeometry args={[0.0036, 16]} />
+        <meshBasicMaterial color="#23272e" />
+      </mesh>)}
+    </> : item.kind === 'switch' ? <mesh position-z={0.018} rotation-x={-0.1}>
+      <boxGeometry args={[0.059, 0.059, 0.011]} />
+      <meshStandardMaterial color={color} />
+    </mesh> : [-0.038, 0.038].map(x => <mesh key={x} position={[x, 0, 0.015]}>
+      <circleGeometry args={[0.003, 12]} />
+      <meshStandardMaterial color="#23272e" />
+    </mesh>)}
+  </>
+}
+
+/** Test the centre of the plate, so a label on an angled wall is either wholly
+ * visible or wholly hidden. Ignore the full-height meshes hidden by cutaway. */
+function PlateLabel({ item, selected, onSelect }: { item: Mount; selected: boolean; onSelect?: Props['onSelect'] }) {
+  const marker = useRef<Group>(null)
+  const [shown, setShown] = useState(false)
+  const [ray] = useState(() => new Raycaster())
+  const [point] = useState(() => new Vector3())
+  useFrame(({ camera, scene }) => {
+    if (!marker.current) return
+    marker.current.getWorldPosition(point)
+    ray.far = point.distanceTo(camera.position) - 0.001
+    ray.set(camera.position, point.sub(camera.position).normalize())
+    const clear = visible(marker.current) && !ray.intersectObjects(scene.children).some(hit => visible(hit.object))
+    if (clear !== shown) setShown(clear)
+  })
+  return <group ref={marker} position-z={0.03}>
+    {shown && <Html center zIndexRange={[6, 5]}>
+      <Button variant="ghost" aria-label={fittings[item.kind].name + ' ' + item.label}
+        className={cn('min-h-5 rounded-sm bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground',
+          selected && 'bg-accent text-accent-foreground', !onSelect && 'pointer-events-none')}
+        onClick={event => { event.stopPropagation(); onSelect?.(item.id) }}><span className="max-w-16 truncate">{item.label}</span></Button>
+    </Html>}
+  </group>
 }

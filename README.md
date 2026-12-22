@@ -24,6 +24,14 @@ Circuit Bench opens a place in Build mode. Plan switches to the device and cable
 - In **3D**, inspect the framed openings, glass and open door leaves. Room measurements still use the continuous wall footprint, keeping rooms separate across doorways.
 - An opening belongs to one wall segment. Openings cannot share a horizontal span. Splitting a wall keeps each opening on its segment. Cuts through openings and edits that leave insufficient space are rejected. Deleting a wall also removes its openings, and undo restores them together.
 
+### Wall devices
+
+- Choose **Socket**, **Switch** or **Junction** in 2D. Tap the wall on the room side you want. **Keep placing** repeats that tool at the last applied height. The simulator starts sockets at 30 cm, switches at 110 cm and junction boxes at 220 cm.
+- Select a device to edit its label, wall face, distance from the wall start and height above the floor. Measurements refer to the centre of the plate. Labels are unique per floor and start at O1, S1 and J1.
+- Select a wall and open **Wall elevation → Devices**, or open **Wall elevation** from a device. Choose the face and tap or drag to position. The opposite face mirrors the drawing. The start of the wall stays the same physical endpoint. Pointer placement snaps to nearby device alignments and opening centres. Typed distances stay exact.
+- In **3D**, select a label or zoom in to inspect the plate. Wall edits carry devices with their wall. The editor rejects collisions with openings, junctions and other plates on the same face.
+- These are placement targets in Build. Wiring and circuit tests still use the separate Plan editor.
+
 ## Plan
 
 - **Places** holds multiple properties, even when signed out. The floor menu adds, renames and removes independent plans with their own boards. Old single-floor plans open as Ground floor.

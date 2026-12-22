@@ -85,10 +85,16 @@ function isPlan(value: unknown): value is Plan {
 }
 
 /** "L3" for the next lamp: one past the highest number of that kind. */
-export function nextLabel(devices: readonly Device[], kind: PlaceableKind) {
+export function nextLabel(devices: readonly Pick<Device, 'label'>[], kind: PlaceableKind) {
   const prefix = labelPrefix[kind]
-  const highest = Math.max(0, ...devices.filter((device) => device.kind === kind).map((device) => Number(device.label.slice(prefix.length)) || 0))
-  return `${prefix}${highest + 1}`
+  const labels = devices.map(d => d.label.toUpperCase())
+  let next = 1
+  for (const label of labels) {
+    if (!label.startsWith(prefix)) continue
+    const n = Number(label.slice(prefix.length))
+    if (Number.isSafeInteger(n) && n < Number.MAX_SAFE_INTEGER) next = Math.max(next, n + 1)
+  }
+  return prefix + next
 }
 
 /** The room a point lies in, walls included. */

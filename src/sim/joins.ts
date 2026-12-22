@@ -1,3 +1,4 @@
+import { mountError } from './mounts'
 import { openingError } from './openings'
 import { distance, samePoint, type Point, type Wall } from './model'
 
@@ -52,13 +53,15 @@ export function splitWall(wall: Wall, cuts: Point[]): Wall[] {
   for (const b of [...points, wall.b]) {
     if (samePoint(a, b)) continue
     const part = { ...wall, id: parts.length ? crypto.randomUUID() : wall.id, a, b }
-    // Assign each opening once, even when it straddles a cut. Validation rejects that edit.
-    if (wall.openings) {
-      const start = along(a)
-      const end = along(b)
-      part.openings = wall.openings.filter(o => (a === wall.a || o.offset >= start - epsilon)
+    // Assign each item exactly once. Validation rejects cuts through its footprint.
+    const start = along(a)
+    const end = along(b)
+    function rebase<T extends { offset: number }>(items: T[]) {
+      return items.filter(o => (a === wall.a || o.offset >= start - epsilon)
         && (b === wall.b || o.offset < end - epsilon)).map(o => ({ ...o, offset: o.offset - start }))
     }
+    if (wall.openings) part.openings = rebase(wall.openings)
+    if (wall.mounts) part.mounts = rebase(wall.mounts)
     parts.push(part)
     a = b
   }
@@ -94,5 +97,6 @@ export function joinWalls(walls: Wall[], previous?: readonly Wall[]) {
   }
   const joined = cuts.size ? walls.flatMap(wall => splitWall(wall, cuts.get(wall) ?? [])) : walls
   if (previous && joined.some(w => w.openings?.some(o => openingError(o, w, joined)))) return null
+  if (previous && joined.some(w => w.mounts?.some(m => mountError(m, w, joined)))) return null
   return joined
 }

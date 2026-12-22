@@ -5,6 +5,8 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import { NoticeLine, useNotice } from '../bench/Notice'
+import { DeviceEditor, deviceTools } from './DeviceEditor'
+import { fittings, mountError, newMount, snapMount, type Mount, type MountKind } from './mounts'
 import { OpeningEditor } from './OpeningEditor'
 import { newOpening, openingError, withOpening, type Opening } from './openings'
 import { joinWalls } from './joins'
@@ -19,6 +21,7 @@ const tools = [
   { id: 'wall', label: 'Wall', icon: BrickWall },
   { id: 'door', label: 'Door', icon: DoorOpen },
   { id: 'window', label: 'Window', icon: PanelsTopLeft },
+  ...deviceTools,
 ] as const satisfies readonly { id: Tool; label: string; icon: LucideIcon }[]
 
 const views = ['2d', '3d'] as const satisfies readonly View[]
@@ -47,10 +50,17 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
   // Undo can remove the selected wall, so look it up rather than keep it.
   const picked = walls.find((wall) => wall.id === selected)
 
+  const mountedOn = walls.find(w => w.mounts?.some(m => m.id === selected))
+  const mount = mountedOn?.mounts?.find(m => m.id === selected)
+  const [electrical, setElectrical] = useState(false)
+  const [repeat, setRepeat] = useState(false)
+  const [heights, setHeights] = useState<Partial<Record<MountKind, number>>>({})
+  const deviceTool = deviceTools.find(t => t.id === tool)?.id
   const host = walls.find(w => w.openings?.some(o => o.id === selected))
   const opening = host?.openings?.find(o => o.id === selected)
   const [elevationId, setElevationId] = useState<string>()
-  const elevation = walls.find(w => w.id === elevationId)
+  // Redoing a split can move a selected device or opening onto a different segment.
+  const elevation = elevationId ? mountedOn ?? host ?? walls.find(w => w.id === elevationId) : undefined
   const placing = tool === 'door' || tool === 'window'
 
   function commit(edit: Wall[] | null) {
@@ -60,7 +70,9 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
     }
     const next = joinWalls(edit, walls)
     if (!next) {
-      notify(edit.some(w => w.openings?.length) ? 'Check for overlapping walls or a blocked opening.' : 'Walls cannot overlap along the same line.')
+      notify(edit.some(w => w.mounts?.length || w.openings?.length)
+        ? 'Check for overlapping walls, devices or openings.'
+        : 'Walls cannot overlap along the same line.')
       return
     }
     clearNotice()
@@ -81,6 +93,28 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
     setElevationId(undefined)
     onChange(walls.map(w => w === wall ? { ...w, openings: w.openings?.filter(o => o.id !== item.id) } : w))
     setSelected(null)
+  }
+
+  function saveMount(wall: Wall, item: Mount) {
+    const error = mountError(item, wall, walls)
+    if (error) return notify(error)
+    const mounts = [...(wall.mounts ?? []).filter(m => m.id !== item.id), item]
+    if (commit(walls.map(w => w === wall ? { ...w, mounts } : w))) {
+      setHeights({ ...heights, [item.kind]: item.height })
+      setTool(!elevation && repeat && view === '2d' ? item.kind : 'select')
+      setSelected(item.id)
+    }
+  }
+
+  function deleteMount(wall: Wall, item: Mount) {
+    onChange(walls.map(w => w === wall ? { ...w, mounts: w.mounts?.filter(m => m.id !== item.id) } : w))
+    setElevationId(undefined)
+    choose('select')
+  }
+
+  function showElevation(wall: Wall, devices = false) {
+    setElectrical(devices)
+    setElevationId(wall.id)
   }
 
   const drag = useWallDrag(walls, view === '2d' ? picked ?? host : undefined, commit, opening)
@@ -106,6 +140,7 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
   }
 
   function remove() {
+    if (mountedOn && mount) return deleteMount(mountedOn, mount)
     if (host && opening) return deleteOpening(host, opening)
     if (!picked) return
     onChange(walls.filter((wall) => wall !== picked))
@@ -125,6 +160,8 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
     ? chain
       ? <><span className="pointer-coarse:hidden">Tap a corner or type a length and press Enter.</span><span className="hidden pointer-coarse:inline">Tap a corner or enter length, then tap to aim.</span></>
       : 'Tap the grid or a wall to start.'
+    : deviceTool ? 'Tap the room side of a wall.'
+    : mount ? 'Edit the device or open its wall elevation.'
     : placing ? 'Tap a wall to place a ' + tool + '.'
     : opening ? view === '2d' ? 'Drag along the wall.' : 'Edit the opening or view the wall elevation.'
     : picked ? view === '2d' ? 'Drag a dot or the wall.' : 'The hollow dot marks the start.'
@@ -134,12 +171,15 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
   return (
     <div className="@container relative h-full">
       {elevation && <div className="absolute inset-0 z-30 bg-viewport">
-        <OpeningEditor elevation wall={elevation} walls={walls} initial={opening ?? elevation.openings?.[0]}
+        {electrical ? <DeviceEditor elevation wall={elevation} walls={walls} rooms={rooms} initial={mount ?? elevation.mounts?.[0]}
+          onClose={() => setElevationId(undefined)} onToggle={() => setElectrical(false)}
+          onSave={item => saveMount(elevation, item)} onDelete={item => deleteMount(elevation, item)} />
+        : <OpeningEditor elevation wall={elevation} onDevices={() => setElectrical(true)} walls={walls} initial={opening ?? elevation.openings?.[0]}
           onClose={() => setElevationId(undefined)}
-          onSave={item => saveOpening(elevation, item)} onDelete={item => deleteOpening(elevation, item)} />
+          onSave={item => saveOpening(elevation, item)} onDelete={item => deleteOpening(elevation, item)} />}
       </div>}
       <div aria-hidden={!!elevation} inert={!!elevation} className="relative flex h-full flex-col" onKeyDown={event => {
-        if (event.key === 'Escape') { setChain(null); setSelected(null); if (placing) choose('select') }
+        if (event.key === 'Escape') { setChain(null); setSelected(null); if (placing || deviceTool) choose('select') }
         if (event.target instanceof HTMLInputElement) return
         if (event.key === 'Delete' || event.key === 'Backspace') remove()
       }}>
@@ -147,25 +187,28 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
         <div role="toolbar" aria-label="Build tools" className="flex flex-wrap items-center gap-0.5 border-b border-border bg-surface p-1">
           {tools.filter(t => view === '2d' || t.id === 'wall' || t.id === 'select').map(({ id, label, icon: Icon }) => (
             <Button key={id} variant="ghost" aria-pressed={tool === id} onClick={() => choose(id)}
-              className={cn('min-h-12 w-10 @min-[22rem]:w-13 flex-col gap-0.5 px-0 text-[11px]', tool === id && 'bg-accent/15 text-accent')}>
-              <Icon className="size-5" />{label}
+              aria-label={id === 'junction' ? 'Junction box' : label}
+              className={cn('min-h-12 flex-col gap-0.5 px-0 text-[11px]',
+                id in fittings ? '@max-[29rem]:order-2 @max-[29rem]:basis-[31%] @max-[29rem]:grow @max-[29rem]:min-h-9 @max-[29rem]:flex-row @max-[29rem]:gap-1 @max-[29rem]:px-2 @min-[29rem]:w-13' : 'w-10 @min-[22rem]:w-13', tool === id && 'bg-accent/15 text-accent')}>
+              <Icon className="size-5 shrink-0" />{label}
             </Button>
           ))}
+          {view === '2d' && <span className="order-1 basis-full @min-[29rem]:hidden" />}
           {tool === 'wall' && (
-            <Tabs value={kind} onValueChange={(value) => setKind(kinds.find((k) => k === value) ?? kind)} className="px-1 text-xs @max-[44rem]:order-1 @max-[44rem]:basis-1/2 @min-[22rem]:px-3 @min-[22rem]:text-sm">
+            <Tabs value={kind} onValueChange={(value) => setKind(kinds.find((k) => k === value) ?? kind)} className="px-1 text-xs @max-[54rem]:order-3 @max-[54rem]:basis-1/2 @min-[22rem]:px-3 @min-[22rem]:text-sm">
               <TabsList>
-                <TabsTrigger value="exterior" aria-label="Exterior 25 cm"><span className="hidden @min-[44rem]:inline">Exterior</span>25 cm</TabsTrigger>
-                <TabsTrigger value="interior" aria-label="Interior 12 cm"><span className="hidden @min-[44rem]:inline">Interior</span>12 cm</TabsTrigger>
+                <TabsTrigger value="exterior" aria-label="Exterior 25 cm"><span className="hidden @min-[54rem]:inline">Exterior</span>25 cm</TabsTrigger>
+                <TabsTrigger value="interior" aria-label="Interior 12 cm"><span className="hidden @min-[54rem]:inline">Interior</span>12 cm</TabsTrigger>
               </TabsList>
             </Tabs>
           )}
-          <div className={cn('ml-auto flex min-h-9 items-center px-2', compact && '@max-[28rem]:hidden', tool === 'wall' && '@max-[44rem]:order-last')}>
+          <div className={cn('ml-auto flex min-h-9 items-center px-2', compact && '@max-[38rem]:hidden', tool === 'wall' && '@max-[54rem]:order-last')}>
             {displayToggle}
           </div>
           <Tabs value={view} onValueChange={value => {
-            if (placing) choose('select')
+            if (placing || deviceTool) setTool('select')
             setView(views.find(v => v === value) ?? view)
-          }} className={cn('px-1 @min-[22rem]:px-3', compact && '@max-[28rem]:ml-auto', tool === 'wall' && '@max-[44rem]:ml-auto')}>
+          }} className={cn('px-1 @min-[22rem]:px-3', compact && '@max-[38rem]:ml-auto', tool === 'wall' && '@max-[54rem]:ml-auto')}>
             <TabsList className="@max-[22rem]:gap-2">
               <TabsTrigger value="2d">2D</TabsTrigger>
               <TabsTrigger value="3d">3D</TabsTrigger>
@@ -173,12 +216,25 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
           </Tabs>
         </div>
         <div className="flex items-center gap-2 px-3 py-1.5 text-xs text-muted">
-          <span className="min-w-0 flex-1">{hint}</span>
-          {compact && <div className="@min-[28rem]:hidden">{displayToggle}</div>}
-          <span className="hidden @min-[44rem]:inline">{view === '2d' ? 'Drag to pan · Scroll to zoom' : 'Drag to orbit · Right-drag to pan'}</span>
+          <span className={cn('min-w-0 flex-1', compact && (deviceTool || mount) && '@max-[30rem]:hidden')}>{hint}</span>
+          {deviceTool && <span className="flex-1 @min-[30rem]:hidden">Tap wall</span>}
+          {compact && <div className="@min-[38rem]:hidden">{displayToggle}</div>}
+          {view === '2d' && (mount || deviceTool) && <label className="flex items-center gap-1.5">
+            <Switch checked={repeat} className="data-[state=checked]:bg-accent" onCheckedChange={value => {
+              setRepeat(value)
+              if (mount) setTool(value ? mount.kind : 'select')
+            }} />Keep placing
+          </label>}
+          <span className="hidden @min-[54rem]:inline">{view === '2d' ? 'Drag to pan · Scroll to zoom' : 'Drag to orbit · Right-drag to pan'}</span>
         </div>
         <div className="flex min-h-0 flex-1 flex-col @min-[42rem]:flex-row">
           <Scene view={view} walls={walls} tool={tool} kind={kind} chain={chain} selected={selected}
+            onMount={(wall, along, face) => {
+              if (!wall || !deviceTool) return notify('Tap the room side of a wall.')
+              const item = newMount(deviceTool, walls, face, along, heights[deviceTool])
+              const aligned = snapMount(item, wall, walls, 0.05)
+              saveMount(wall, { ...aligned, height: item.height })
+            }}
             onOpening={(wall, center) => {
               if (!wall || !placing) return notify('Choose a wall for the opening.')
               saveOpening(wall, newOpening(tool, wall, walls, center))
@@ -186,10 +242,13 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
             floor={floor} drag={drag} cutaway={view === '3d' && cutaway} showAreas={showAreas} onPlace={place} onSelect={setSelected} onFinish={() => setChain(null)}
             onLength={length => chain && setChain({ ...chain, length })} />
           {picked && <WallInspector key={picked.id} wall={picked} walls={walls}
-            onElevation={() => setElevationId(picked.id)} onChange={commit} onDelete={remove} onClose={() => setSelected(null)} />}
+            onElevation={() => showElevation(picked)} onChange={commit} onDelete={remove} onClose={() => setSelected(null)} />}
           {host && opening && <OpeningEditor key={opening.id} initial={opening} elevation={false} wall={host} walls={walls}
-            onElevation={() => setElevationId(host.id)} onClose={() => setSelected(null)}
+            onElevation={() => showElevation(host)} onClose={() => setSelected(null)}
             onSave={item => saveOpening(host, item)} onDelete={item => deleteOpening(host, item)} />}
+          {mountedOn && mount && <DeviceEditor key={mount.id} initial={mount} wall={mountedOn} walls={walls} rooms={rooms}
+            onClose={() => choose('select')} onToggle={() => showElevation(mountedOn, true)}
+            onSave={item => saveMount(mountedOn, item)} onDelete={item => deleteMount(mountedOn, item)} />}
           {inspected && <aside aria-label="Room properties" className="grid shrink-0 grid-cols-2 gap-3 border-t bg-surface p-3 text-xs @min-[42rem]:w-52 @min-[42rem]:grid-cols-1 @min-[42rem]:content-start @min-[42rem]:gap-4 @min-[42rem]:border-t-0 @min-[42rem]:border-l @min-[42rem]:p-4">
             <div className="col-span-full flex items-center justify-between">
               <h2 className="text-sm font-semibold">Room {rooms.indexOf(inspected) + 1}</h2>

@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import { decimal, distance, formatLength, parseDecimal, wallHeight, type Wall } from './model'
+import { overlapsOpening } from './mounts'
 import { limits, newOpening, openingError, sill, type Opening } from './openings'
 
 const fields = [
@@ -25,13 +26,14 @@ type Props = {
   initial?: Opening
   elevation: boolean
   onElevation?: () => void
+  onDevices?: () => void
   onClose: () => void
   onSave: (item: Opening) => void
   onDelete: (item: Opening) => void
 }
 
 /** Both views keep edits local until Apply. Undo and plan dragging replace the source wall. */
-export function OpeningEditor({ wall, walls, initial, elevation, onElevation, onClose, onSave, onDelete }: Props) {
+export function OpeningEditor({ wall, walls, initial, elevation, onElevation, onDevices, onClose, onSave, onDelete }: Props) {
   const length = distance(wall.a, wall.b)
   function draft(source = initial ?? newOpening('door', wall, walls)) {
     return { wall, source, fields: values(source) }
@@ -47,7 +49,8 @@ export function OpeningEditor({ wall, walls, initial, elevation, onElevation, on
   }
   const dimensions = { width: metres('width'), height: metres('height'), offset: metres('offset') }
   const item: Opening = source.kind === 'door' ? { ...source, ...dimensions } : { ...source, ...dimensions, sill: metres('sill') }
-  const error = openingError(item, wall, walls)
+  const blocked = wall.mounts?.find(m => overlapsOpening(m, item))
+  const error = openingError(item, wall, walls) ?? (blocked && 'The opening overlaps ' + blocked.label + '.')
   const unchanged = original && original.width === item.width && original.height === item.height && original.offset === item.offset &&
     (original.kind === 'door' ? item.kind === 'door' && item.hinge === original.hinge && item.flipped === original.flipped
       : item.kind === 'window' && original.sill === item.sill)
@@ -104,10 +107,12 @@ export function OpeningEditor({ wall, walls, initial, elevation, onElevation, on
   }}>
     <div className="flex items-center justify-between gap-2 border-b bg-surface px-2 py-1 text-xs">
       <Button autoFocus variant="ghost" className="gap-1 px-1 text-xs" onClick={onClose}><ArrowLeft className="size-4" />Back<span className="hidden @min-[26rem]:inline"> to plan</span></Button>
-      <span className="hidden font-mono text-muted @min-[30rem]:inline">{formatLength(length)} × {formatLength(wall.height ?? wallHeight)}</span>
-      <div className="flex gap-1">{(['door','window'] as const).map(kind => <Button key={kind} variant="ghost"
-        className="px-2 text-xs capitalize aria-pressed:bg-accent/15 aria-pressed:text-accent" aria-pressed={!original && item.kind === kind}
-        onClick={() => setEdit(draft(newOpening(kind, wall, walls)))}>+ {kind}</Button>)}</div>
+      <span className="hidden font-mono text-muted @min-[38rem]:inline">{formatLength(length)} × {formatLength(wall.height ?? wallHeight)}</span>
+      <div className="flex gap-0.5">{(['door','window'] as const).map(kind => <Button key={kind} variant="ghost"
+        className="px-1 text-xs capitalize aria-pressed:bg-accent/15 aria-pressed:text-accent" aria-pressed={!original && item.kind === kind}
+        onClick={() => setEdit(draft(newOpening(kind, wall, walls)))}>+ {kind}</Button>)}
+        <Button variant="ghost" className="px-1 text-xs text-accent" onClick={onDevices}>Devices</Button>
+      </div>
     </div>
     <p className="px-3 py-1.5 text-xs text-muted">Tap an opening to edit it. Drag to position.</p>
     <Elevation wall={wall} item={error ? source : item} onEdit={o => setEdit(draft(o))} walls={walls} />
@@ -158,14 +163,35 @@ function Elevation({ wall, walls, item, onEdit }: ElevationProps) {
       onEdit({ ...start, offset, sill: bottom })
     }}
     onLostPointerCapture={() => { drag.current = null }}>
+    <WallDrawing width={w} height={h} scale={scale} length={length} openings={openings} active={item} />
+    <path d={`M0 ${y}H${w}M${x} 0V${h}`} className="stroke-accent" strokeDasharray="5 4" />
+    <g className="fill-accent font-mono text-lg @min-[42rem]:text-sm" textAnchor="middle">
+      <text x={x + item.width * scale / 2} y={h + 24}>{decimal(item.width * 100)} cm</text>
+      <text x={w + 40} y={y + item.height * scale / 2}>{decimal(item.height * 100)} cm</text>
+      {sill(item) > 0 && <text x={w + 40} y={h - sill(item) * scale / 2}>{decimal(sill(item) * 100)} cm</text>}
+    </g>
+  </svg>
+}
+
+type DrawingProps = {
+  width: number
+  height: number
+  scale: number
+  length: number
+  openings: Opening[]
+  reverse?: boolean
+  active?: Opening
+}
+
+export function WallDrawing({ width: w, height: h, scale, length, openings, active, reverse }: DrawingProps) {
+  return <>
     <rect width={w} height={h} className="fill-muted/20 stroke-muted" />
     <text x={w / 2} y={-30} textAnchor="middle" className="fill-foreground font-mono text-lg @min-[42rem]:text-sm">{formatLength(length)}</text>
-    <path d={`M0 ${y}H${w}M${x} 0V${h}`} className="stroke-accent" strokeDasharray="5 4" />
     {openings.map(o => {
       const width = o.width * scale
       const size = o.height * scale
-      return <g key={o.id} transform={`translate(${o.offset * scale} ${h - size - sill(o) * scale})`}
-        className={cn('cursor-grab active:cursor-grabbing', o === item ? 'stroke-accent' : 'stroke-plastic')} strokeWidth={3}>
+      return <g key={o.id} transform={`translate(${reverse ? w - o.offset * scale : o.offset * scale} ${h - size - sill(o) * scale}) scale(${reverse ? -1 : 1} 1)`}
+        className={cn(active && 'cursor-grab active:cursor-grabbing', o === active ? 'stroke-accent' : 'stroke-plastic')} strokeWidth={3}>
         <rect width={width} height={size} className="fill-background" />
         {o.kind === 'window' ? <>
           <rect width={width} height={size} className="fill-accent/20" />
@@ -173,10 +199,5 @@ function Elevation({ wall, walls, item, onEdit }: ElevationProps) {
         </> : <path d={`M${width * (o.hinge === 'left' ? 0.9 : 0.1)} ${size * 0.53}h${width * (o.hinge === 'left' ? -0.15 : 0.15)}`} />}
       </g>
     })}
-    <g className="fill-accent font-mono text-lg @min-[42rem]:text-sm" textAnchor="middle">
-      <text x={x + item.width * scale / 2} y={h + 24}>{decimal(item.width * 100)} cm</text>
-      <text x={w + 40} y={y + item.height * scale / 2}>{decimal(item.height * 100)} cm</text>
-      {sill(item) > 0 && <text x={w + 40} y={h - sill(item) * scale / 2}>{decimal(sill(item) * 100)} cm</text>}
-    </g>
-  </svg>
+  </>
 }

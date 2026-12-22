@@ -4,6 +4,7 @@ import { useRef, useState, type ComponentRef } from 'react'
 import { Move, Scissors } from 'lucide-react'
 import { WallMesh } from './WallMesh'
 import { project } from './joins'
+import type { Face, MountKind } from './mounts'
 import type { OpeningKind } from './openings'
 import type { useWallDrag } from './useWallDrag'
 import type { detectRooms, Room } from './rooms'
@@ -15,7 +16,7 @@ import { alignments, endpoint, gridAt, nearestWall, snap } from './snap'
 import { angle, decimal, degrees, distance, extent, formatLength, lengthRange, parseDecimal, samePoint, thicknesses, wallBox, wallHeight, type Point, type Wall, type WallKind } from './model'
 
 export type View = '2d' | '3d'
-export type Tool = 'select' | 'wall' | OpeningKind
+export type Tool = 'select' | 'wall' | OpeningKind | MountKind
 /** The wall chain being drawn: its first corner, to close a loop, and its last one. */
 export type Chain = { first: Point; last: Point; length: string }
 
@@ -36,6 +37,7 @@ type SceneProps = {
   drag: ReturnType<typeof useWallDrag>
   cutaway: boolean
   showAreas: boolean
+  onMount: (wall: Wall | undefined, along: number, face: Face) => void
   onOpening: (wall: Wall | undefined, center: number) => void
   onFinish: () => void
   onLength: (length: string) => void
@@ -48,7 +50,7 @@ type SceneProps = {
  * meshes, so drawing, picking and later drilling share one coordinate system in both views.
  * In 2D the selected wall takes priority over camera panning.
  */
-export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, cutaway, showAreas, onPlace, onSelect, onOpening, onFinish, onLength }: SceneProps) {
+export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, cutaway, showAreas, onPlace, onSelect, onMount, onOpening, onFinish, onLength }: SceneProps) {
   const [scale, setPixels] = useState<number | null>(null)
   const pixels = scale ?? 50
   const grid = gridAt(pixels)
@@ -96,6 +98,13 @@ export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, c
       const wall = nearestWall(raw, walls, Math.max(18 / pixels, ...walls.map(w => w.thickness / 2)))
       return onOpening(wall, wall ? distance(wall.a, project(raw, wall)) : 0)
     }
+    if (tool !== 'wall') {
+      const wall = nearestWall(raw, walls, Math.max(24 / pixels, ...walls.map(w => w.thickness / 2)))
+      if (!wall) return onMount(undefined, 0, 1)
+      const foot = project(raw, wall)
+      const side = (wall.b.x - wall.a.x) * (raw.y - foot.y) - (wall.b.y - wall.a.y) * (raw.x - foot.x)
+      return onMount(wall, distance(wall.a, foot), side < 0 ? -1 : 1)
+    }
     const next = snap(raw, walls, grid, chain?.last)
     place(chain ? endpoint(chain.last, next, length) ?? next : next)
   }
@@ -117,7 +126,7 @@ export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, c
           <hemisphereLight args={['#f4f7ff', '#2a2f37', 1.4]} />
           <directionalLight position={[6, 10, 4]} intensity={1.8} />
           <Rig key={view} view={view} walls={walls} onScale={setPixels} cameraRef={drag.camera} />
-          <Grid infiniteGrid cellSize={grid.step} sectionSize={grid.section} cellThickness={0.7} cellColor={colors.cell} sectionColor={colors.section} fadeDistance={300} position-y={view === '2d' ? 0.003 : -0.001} />
+          <Grid infiniteGrid cellSize={grid.step} sectionSize={grid.section} cellThickness={0.7} cellColor={colors.cell} sectionColor={colors.section} fadeDistance={300} position-y={view === '2d' ? 0.003 : -0.02} />
           {/* Invisible ground that turns pointer rays into plan points. */}
           <mesh rotation-x={-Math.PI / 2} onPointerMove={hover} onPointerOut={() => { if (!chain) setCursor(null) }} onClick={tap}>
             <planeGeometry args={[400, 400]} />
@@ -137,7 +146,7 @@ export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, c
             </Html>
           ))}
           {shown.map(wall => (
-            <WallMesh key={wall.id} wall={wall} walls={shown} plan={view === '2d'} selected={typeof selected === 'string' ? selected : undefined}
+            <WallMesh pixels={scale} key={wall.id} wall={wall} walls={shown} plan={view === '2d'} selected={typeof selected === 'string' ? selected : undefined}
               outward={cutaway ? floor.exterior.get(wall.id) : undefined}
               onSelect={tool === 'select' ? onSelect : undefined} />
           ))}

@@ -30,10 +30,18 @@ const vOpening = v.union(
   v.object({ ...opening, kind: v.literal('window'), sill: v.number() }),
 )
 
+// Centre of a faceplate in metres from the wall start and floor. Face +1 is local +z.
+const vMount = v.object({
+  id: v.string(), label: v.string(),
+  kind: v.union(v.literal('outlet'), v.literal('switch'), v.literal('junction')),
+  offset: v.number(), height: v.number(), face: v.union(v.literal(1), v.literal(-1)),
+})
+
 /** A straight wall from `a` to `b` along its centre line, in metres. Matches `Wall` in src/sim/model.ts. */
 export const vWall = v.object({
   id: v.string(), a: v.object(point), b: v.object(point),
   thickness: v.number(), height: v.optional(v.number()), openings: v.optional(v.array(vOpening)),
+  mounts: v.optional(v.array(vMount)),
 })
 
 const floor = {

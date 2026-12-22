@@ -1,12 +1,13 @@
 import { ArrowLeft, Drill, MousePointer2, Route, Trash2, Undo2 } from 'lucide-react'
-import { useRef, useState, type PointerEvent } from 'react'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import { centre, channelPath, cutError, pathLength, withRecess, type Channel } from './cuts'
 import { CutScene, HoldButton } from './CutScene'
-import { project } from './joins'
+import { nearestChannel, useTrace } from './useTrace'
+import { CableEditor } from './CableEditor'
 import { decimal, distance, formatLength, parseDecimal, samePoint, wallHeight, type Point, type Wall } from './model'
 import { wallFaces, type Face, type Mount } from './mounts'
 import { WallDrawing } from './OpeningEditor'
@@ -18,6 +19,7 @@ type Props = {
   initial?: Mount
   rooms: Room[]
   start3d: boolean
+  startCable: boolean
   onClose: () => void
   onDevices: () => void
   onSave: (wall: Wall) => void
@@ -34,10 +36,11 @@ function drillSettings(m?: Mount) {
   return { size: decimal((m?.recess?.diameter ?? 0.068) * 1000), depth: decimal((m?.recess?.depth ?? 0.05) * 1000) }
 }
 
-export default function CutEditor({ wall, walls, rooms, initial, start3d, onSave, onClose, onDevices }: Props) {
+export default function CutEditor({ wall, walls, rooms, initial, start3d, startCable, onSave, onClose, onDevices }: Props) {
   const length = distance(wall.a, wall.b)
   const faces = wallFaces(wall, length / 2, rooms)
-  const [face, setFace] = useState(initial?.face ?? wall.mounts?.[0]?.face ?? faces.preferred)
+  const [face, setFace] = useState(initial?.face ?? wall.mounts?.find(m => m.id === wall.channels?.[0]?.from)?.face
+    ?? wall.mounts?.[0]?.face ?? faces.preferred)
   const [work, setWork] = useState(start3d)
   const devices = (wall.mounts ?? []).filter(m => m.face === face)
   const [tool, setTool] = useState<Tool>('drill')
@@ -50,7 +53,7 @@ export default function CutEditor({ wall, walls, rooms, initial, start3d, onSave
   const [progress, setProgress] = useState(0)
   const [source, setSource] = useState(wall)
   const [message, setMessage] = useState('')
-  const drag = useRef<number | null>(null)
+  const [cabling, setCabling] = useState(startCable)
   const mount = devices.find(m => m.id === target)
   const to = devices.find(m => m.id === end)
   const channels = wall.channels ?? []
@@ -70,12 +73,6 @@ export default function CutEditor({ wall, walls, rooms, initial, start3d, onSave
   const tracing = work && !!channel && !error
   const focused = work && drilling ? mount : undefined
   const height = wall.height ?? wallHeight
-  const scale = 520 / Math.max(length, height * 1.55)
-  const w = length * scale, h = height * scale
-  const x = (p: Point) => (face === 1 ? p.x : length - p.x) * scale
-  const y = (p: Point) => h - p.y * scale
-  const path = (ps: Point[]) => ps.map(p => x(p) + ',' + y(p)).join(' ')
-
   function reset(mode: Tool, item?: Mount) {
     setTool(mode)
     setTarget(item?.id)
@@ -84,7 +81,6 @@ export default function CutEditor({ wall, walls, rooms, initial, start3d, onSave
     setVia([])
     setProgress(0)
     setMessage('')
-    drag.current = null
   }
   // An undo or a wall edit invalidates the in-progress tool position.
   if (source !== wall) {
@@ -111,20 +107,7 @@ export default function CutEditor({ wall, walls, rooms, initial, start3d, onSave
       distance(centre(m), p) < (best ? distance(centre(best), p) : reach) ? m : best, undefined)
     if (tool === 'select') {
       // A short channel can fit entirely inside a device's touch radius.
-      let nearest = hit ? distance(centre(hit), p) * 0.75 : reach
-      let pick: string | undefined
-      for (const c of channels) {
-        const route = channelPath(wall, c)
-        if (route?.face !== face) continue
-        for (const [i, b] of route.points.entries()) {
-          if (!i) continue
-          const gap = distance(p, project(p, { a: route.points[i - 1], b }))
-          if (gap < nearest) {
-            nearest = gap
-            pick = c.id
-          }
-        }
-      }
+      const pick = nearestChannel(wall, face, p, hit ? distance(centre(hit), p) * 0.75 : reach)
       if (!pick && hit) return reset('drill', hit)
       return setSelected(pick)
     }
@@ -149,51 +132,11 @@ export default function CutEditor({ wall, walls, rooms, initial, start3d, onSave
     if (!samePoint(last, bend)) setVia([...via, bend])
   }
 
-  // Follow one leg at a time. Lifting the pointer pauses at the last traced point.
-  const traced: Point[] = []
-  let leg = 0
-  let before = 0
-  if (tracing) {
-    traced.push(points[0])
-    for (let i = 1; i < points.length; i++) {
-      const a = points[i - 1], b = points[i]
-      const len = distance(a, b)
-      if (progress < before + len) {
-        leg = i
-        const t = (progress - before) / len
-        traced.push({ x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) })
-        break
-      }
-      before += len
-      traced.push(b)
-    }
-  }
-
-  function pointer(event: PointerEvent<SVGSVGElement>) {
-    if (!event.isPrimary || focused) return
-    const matrix = event.currentTarget.getScreenCTM()!
-    const pixel = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse())
-    const p = { x: (face === 1 ? pixel.x : w - pixel.x) / scale, y: (h - pixel.y) / scale }
-    const reach = (event.pointerType === 'touch' ? 23 : 15) / (matrix.a * scale)
-    if (event.type === 'pointerdown') {
-      if (event.button !== 0) return
-      if (!tracing) return mark(p, reach)
-      if (distance(p, traced.at(-1)!) > reach * 1.6) return setMessage('Start at the chaser and drag along the line.')
-      setMessage('')
-      event.currentTarget.setPointerCapture(event.pointerId)
-      drag.current = event.pointerId
-    }
-    if (!tracing || !leg || event.pointerId !== drag.current) return
-    const a = points[leg - 1], b = points[leg]
-    const len = distance(a, b)
-    const along = ((b.x - a.x) * (p.x - a.x) + (b.y - a.y) * (p.y - a.y)) / len
-    const across = Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / len
-    if (across > reach || along < 0 || along > len + reach) return
-    if (along >= len - Math.min(len / 4, reach * 0.7)) {
-      if (leg === points.length - 1) apply()
-      else setProgress(before + len)
-    } else setProgress(Math.max(progress, before + along))
-  }
+  const { w, h, x, y, scale, path, traced, leg, events, viewBox } = useTrace({
+    wall, face, points: tracing ? points : [], progress, setProgress, disabled: !!focused,
+    onStart: () => setMessage(''), onFinish: apply,
+    mark: (p, reach) => tracing ? setMessage('Start at the chaser and drag along the line.') : mark(p, reach),
+  })
 
   const hint = !devices.length ? 'Place a device on this face first.'
     : tool === 'select' ? 'Tap a channel or device to inspect the cut.'
@@ -204,8 +147,12 @@ export default function CutEditor({ wall, walls, rooms, initial, start3d, onSave
     : !to ? 'Tap bends, then the destination device.'
     : tracing ? 'Drag the chaser along the guide to ' + to.label + '.'
     : mount.label + ' → ' + to.label
-  const remove = saved ? { ...wall, channels: channels.filter(c => c !== saved) }
+  const remove = saved && !saved.cable ? { ...wall, channels: channels.filter(c => c !== saved) }
     : mount?.recess && drilling ? withRecess(wall, mount) : undefined
+
+  if (cabling) return <CableEditor wall={wall} initial={initial} face={face} faces={faces} work={work}
+    selected={saved} onSave={onSave} onClose={onClose} onFace={setFace} onWork={setWork}
+    onCuts={() => { reset('select'); setCabling(false) }} />
 
   return <div className="flex h-full flex-col overflow-y-auto text-xs" onKeyDown={event => {
     if (event.key === 'Escape') {
@@ -216,7 +163,7 @@ export default function CutEditor({ wall, walls, rooms, initial, start3d, onSave
     <div className="flex flex-wrap items-center justify-between gap-1 border-b bg-surface px-2 py-1">
       <Button autoFocus variant="ghost" className="gap-1 px-1 text-xs" onClick={onClose}><ArrowLeft className="size-4" />Back</Button>
       <Button variant="ghost" className="px-1 text-xs" onClick={onDevices}>Devices</Button>
-      <strong className="hidden text-accent @min-[25rem]:inline">Cuts</strong>
+      <Button variant="ghost" className="px-1 text-xs text-accent" onClick={() => setCabling(true)}>Cable</Button>
       <Tabs value={String(face)} onValueChange={v => { reset(tool); setFace(v === '1' ? 1 : -1) }}>
         <TabsList aria-label="Cut face" className="gap-2">
           {([1,-1] as const).map(f => <TabsTrigger key={f} value={String(f)} className="data-[state=active]:text-accent">{faces[f]}</TabsTrigger>)}
@@ -238,12 +185,12 @@ export default function CutEditor({ wall, walls, rooms, initial, start3d, onSave
       {mount && <Button variant="ghost" className="shrink-0 gap-1 px-1 text-xs" onClick={undoPoint}><Undo2 className="size-4" />{drilling ? 'Back out' : 'Undo point'}</Button>}
     </div>
     <div className="relative min-h-40 flex-1">
-      {work && <CutScene wall={wall} face={face} scale={scale} focus={focused}
-        diameter={error ? 0.068 : width} depth={error ? 0 : depth} fraction={drilling ? progress : 0}
+      {work && <CutScene wall={wall} face={face} scale={scale}
+        drill={focused && { focus: focused, diameter: error ? 0.068 : width, depth: error ? 0 : depth, fraction: progress }}
         chaser={traced.at(-1)} vertical={!!leg && points[leg].x === points[leg - 1].x} />}
-      {!focused && <svg aria-label="Cut elevation" viewBox={`-36 -50 ${w + 72} ${h + 100}`}
+      {!focused && <svg aria-label="Cut elevation" viewBox={viewBox}
         className="absolute inset-0 size-full cursor-crosshair touch-none select-none"
-        onPointerDown={pointer} onPointerMove={pointer} onPointerUp={pointer} onLostPointerCapture={() => { drag.current = null }}>
+        {...events}>
         {!work && <WallDrawing width={w} height={h} length={length} scale={scale} openings={wall.openings ?? []} reverse={face === -1} />}
         {channels.map(c => {
           const route = channelPath(wall, c)
@@ -290,7 +237,8 @@ export default function CutEditor({ wall, walls, rooms, initial, start3d, onSave
       </>}
       <div className="flex items-center gap-2 @max-[28rem]:w-full">
         {tool === 'channel' && <span className="font-mono">{formatLength(total)}</span>}
-        {remove ? <Button variant="ghost" className="ml-auto gap-1 px-2 text-xs text-warning" onClick={() => onSave(remove)}>
+        {saved?.cable ? <Button className="text-xs" onClick={() => setCabling(true)}>Open cable</Button>
+        : remove ? <Button variant="ghost" className="ml-auto gap-1 px-2 text-xs text-warning" onClick={() => onSave(remove)}>
           <Trash2 className="size-4" />Remove {saved ? 'channel' : 'recess'}
         </Button> : work && drilling ? <HoldButton key={[target, settings.size, settings.depth].join('/')} disabled={!next || !!error} onProgress={setProgress} onFinish={apply} />
           : tool !== 'select' && !work && <Button disabled={!next || !!error} className="flex-1 text-xs" onClick={apply}>

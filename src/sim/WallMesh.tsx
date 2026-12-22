@@ -4,6 +4,7 @@ import { Fragment, useRef, useState } from 'react'
 import { Raycaster, Vector3, type Group, type Object3D } from 'three'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { CableMeshes } from './CableMeshes'
 import { CutSolid } from './CutSolid'
 import { DeviceSymbol } from './DeviceEditor'
 import { fittings, type Mount } from './mounts'
@@ -79,6 +80,7 @@ export function WallMesh({ wall, walls, selected, plan, pixels, outward, onSelec
   return <group position={[wall.a.x, 0, wall.a.y]} rotation-y={box.turn}>
     <group ref={full}>
       {cut ? <group onClick={select(wall.id)}>
+        <CableMeshes wall={wall} />
         <CutSolid wall={wall} start={start} length={length} color={picked ? accent : plaster} />
       </group> : sides(height, openings)}
       {devices.map((m, i) => {

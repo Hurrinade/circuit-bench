@@ -11,6 +11,7 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
+            { name: 'icons', test: /\/lucide-react\// },
             { name: 'room-geometry', test: /\/(clipper-lib|polylabel|tinyqueue)\// },
             { name: 'three-core', test: /\/three\/build\/three\.core\.js$/ },
             { name: 'three-renderer', test: /\/three\/build\/three\.module\.js$/ },

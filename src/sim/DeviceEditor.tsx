@@ -23,7 +23,7 @@ type Props = {
   initial?: Mount
   elevation?: boolean
   onToggle: () => void
-  onCuts: (device?: Mount) => void
+  onCuts: (device?: Mount, cable?: boolean) => void
   onClose: () => void
   onSave: (item: Mount) => void
   onDelete: (item: Mount) => void
@@ -96,6 +96,9 @@ export function DeviceEditor({ wall, walls, rooms, initial, elevation, onToggle,
         {original && <Button size="icon" variant="ghost" aria-label={'Delete ' + title.toLowerCase()} className="shrink-0 text-warning" onClick={() => onDelete(original)}><Trash2 className="size-4" /></Button>}
       </div>
     </div>
+    {original && linked(wall, original) && <Button variant="outline" className="text-xs" onClick={() => onCuts(original, true)}>
+      Cable · {original.label}
+    </Button>}
     {error && <p role="alert" className="text-warning">{error}</p>}
   </form>
   if (!elevation) return controls

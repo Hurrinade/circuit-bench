@@ -30,7 +30,7 @@ Circuit Bench opens a place in Build mode. Plan switches to the device and cable
 - Select a device to edit its label, wall face, distance from the wall start and height above the floor. Measurements refer to the centre of the plate. Labels are unique per floor and start at O1, S1 and J1.
 - Select a wall and open **Wall elevation → Devices**, or open **Wall elevation** from a device. Choose the face and tap or drag to position. The opposite face mirrors the drawing. The start of the wall stays the same physical endpoint. Pointer placement snaps to nearby device alignments and opening centres. Typed distances stay exact.
 - In **3D**, select a label or zoom in to inspect the plate. Wall edits carry devices with their wall. The editor rejects collisions with openings, junctions and other plates on the same face.
-- These are placement targets in Build. Wiring and circuit tests still use the separate Plan editor.
+- Devices in Build can be wired through wall channels. The separate Plan editor still owns its own devices, board and powered simulation.
 
 ### Drilling and channels
 
@@ -39,7 +39,16 @@ Circuit Bench opens a place in Build mode. Plan switches to the device and cable
 - **Channel** starts at a device. Tap bends to set horizontal and vertical legs, then tap another device on that face. The last connection goes horizontally first when it needs a bend. **Undo point** steps back through the draft. Set width and depth and tap **Cut channel**.
 - For hands-on cutting, switch the marked route to **3D**, or mark it with **Chaser** there. Drag from the tool along each guide to finish. You can lift and resume at the tool. Leaving the work view discards unfinished work.
 - **Select** a channel or recess to inspect or remove it. Completed cuts save with the floor and support undo and redo. Recesses belong to their devices. Remove connected channels before moving or deleting a device. Channels stay on one face of one wall segment. Wall splits that would separate endpoints or cross a channel are blocked.
-- Dimensions are simulator presets. Cuts model the geometry only. Cables and circuit tests remain in Plan.
+- Dimensions are simulator presets. Remove installed cables before deleting their wall or channel.
+
+### Cable installation and continuity
+
+- Select a wall or device with a channel and open **Cable**, or switch to **Cable** from **Cuts**. Tap the channel or choose a route by its two labels. The route direction follows the original cut.
+- Choose a three-core cable (1.5 or 2.5 mm²) and set each tail in cm. The installed length is the channel centre line, including bends, plus both tails. The simulator allows one cable per channel and up to three cables at a device. The jacket must fit the channel.
+- In **2D**, tap **Install**. In **3D**, drag the blue tip along the groove. Lift and resume at a bend, or use **Release cable** to restart. Tap **Cut from reel** at the destination to save. Unfinished pulls are temporary.
+- Open either end. **Strip jacket** exposes that end’s three conductors. In **Wire**, drag a conductor to an entry or choose an entry from its menu, then close the screw or lever. Shared clamps act on all seated wires. Use the device labels to switch ends.
+- **Check continuity** shows the two terminal names per core. An open path has at least one loose or unlocked end. **Joins** flags a connection to another core through shared terminals. This passive check does not verify terminal assignments or simulate power.
+- To remove an installed cable, unlock and disconnect its wires at both ends, then use **Prepare → Remove cable**. Undo and redo include installation, stripping, wiring and removal. Build cables are separate from Plan’s materials and circuits.
 
 ## Plan
 

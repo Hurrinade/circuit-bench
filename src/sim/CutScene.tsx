@@ -4,22 +4,24 @@ import { useCallback, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { distance, wallHeight, type Point, type Wall } from './model'
 import type { Face, Mount } from './mounts'
+import { CableMeshes, Reel, type Pull } from './CableMeshes'
 import { CutSolid } from './CutSolid'
 import { OpeningMesh } from './WallMesh'
+
+type Bit = { diameter: number; depth: number; fraction: number }
 
 type Props = {
   wall: Wall
   face: Face
   scale: number
-  focus?: Mount
-  diameter: number
-  depth: number
-  fraction: number
+  drill?: Bit & { focus: Mount }
+  pull?: Pull
   chaser?: Point
-  vertical: boolean
+  vertical?: boolean
 }
 
 export function CutScene(props: Props) {
+  const { drill } = props
   return <div className="absolute inset-0">
     <Canvas frameloop="demand" dpr={[1, 2]}>
       <color attach="background" args={['#171b22']} />
@@ -27,13 +29,14 @@ export function CutScene(props: Props) {
       <directionalLight position={[4, 6, 3]} intensity={1.9} />
       <Workbench {...props} />
     </Canvas>
-    {props.focus && <span className="absolute top-3 left-3 rounded bg-background px-2 py-1 font-mono">
-      {!props.focus.recess && Math.round(props.fraction * props.depth * 1000) + ' / '}{Math.round(props.depth * 1000)} mm
+    {drill && <span className="absolute top-3 left-3 rounded bg-background px-2 py-1 font-mono">
+      {!drill.focus.recess && Math.round(drill.fraction * drill.depth * 1000) + ' / '}{Math.round(drill.depth * 1000)} mm
     </span>}
   </div>
 }
 
-function Workbench({ wall, face, scale, focus, diameter, depth, fraction, chaser, vertical }: Props) {
+function Workbench({ wall, face, scale, drill, chaser, vertical, pull }: Props) {
+  const focus = drill?.focus
   const size = useThree(state => state.size)
   const length = distance(wall.a, wall.b)
   const height = wall.height ?? wallHeight
@@ -49,6 +52,8 @@ function Workbench({ wall, face, scale, focus, diameter, depth, fraction, chaser
       <group rotation-y={face === 1 ? 0 : Math.PI}>
         <group position={[-cx, -cy, -face * half]}>
           <CutSolid wall={wall} />
+          <CableMeshes wall={wall} />
+          {pull && <Reel pull={pull} wall={wall} face={face} />}
           {wall.openings?.map(o => <group key={o.id} position-x={o.offset}>
             <OpeningMesh item={o} depth={wall.thickness} plan={false} selected={false} />
           </group>)}
@@ -58,7 +63,7 @@ function Workbench({ wall, face, scale, focus, diameter, depth, fraction, chaser
           </mesh>
         </group>
       </group>
-      {focus && !focus.recess && <DrillBit diameter={diameter} depth={depth} fraction={fraction} />}
+      {drill && !drill.focus.recess && <DrillBit {...drill} />}
       {chaser && <group position={[(chaser.x - cx) * face, chaser.y - cy, 0]} rotation-z={vertical ? Math.PI/2 : 0}
         scale={Math.max(1, 42 / zoom / 0.26)}>
         <mesh position-z={0.045}>
@@ -78,7 +83,7 @@ function Workbench({ wall, face, scale, focus, diameter, depth, fraction, chaser
   </>
 }
 
-function DrillBit({ diameter, depth, fraction }: Pick<Props, 'diameter' | 'depth' | 'fraction'>) {
+function DrillBit({ diameter, depth, fraction }: Bit) {
   const radius = diameter / 2
   const reach = 0.1 + depth
   return <>

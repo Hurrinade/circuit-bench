@@ -26,7 +26,7 @@ export type Settled = {
 }
 
 /** Union-find over node names. */
-function connect(links: readonly Link[]): Net {
+export function connect(links: readonly Link[]): Net {
   const parent = new Map<string, string>()
   const find = (node: string): string => {
     const up = parent.get(node)

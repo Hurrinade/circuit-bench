@@ -38,10 +38,21 @@ const vMount = v.object({
   recess: v.optional(v.object({ diameter: v.number(), depth: v.number() })),
 })
 
+const seat = v.object({ terminal: v.string(), entry: v.number(), clamped: v.boolean() })
+const cableEnd = v.object({
+  tail: v.number(), stripped: v.boolean(),
+  seats: v.object({ L: v.optional(seat), N: v.optional(seat), PE: v.optional(seat) }),
+})
+
 // Endpoints refer to mounts on one face. Bends are metres along the wall and above the floor.
 const vChannel = v.object({
   id: v.string(), from: v.string(), to: v.string(), via: v.array(v.object(point)),
   width: v.number(), depth: v.number(),
+  // One three-core cable per channel. Section in mm², tails in metres.
+  cable: v.optional(v.object({
+    section: v.union(v.literal(1.5), v.literal(2.5)),
+    from: cableEnd, to: cableEnd,
+  })),
 })
 
 /** A straight wall from `a` to `b` along its centre line, in metres. Matches `Wall` in src/sim/model.ts. */
@@ -64,7 +75,7 @@ const floor = {
     cables: v.array(v.object({ id: v.string(), from: v.string(), to: v.string(), via: v.optional(v.array(v.object(point))) })),
   }),
   // Box wiring by device id, then wire id.
-  boxes: v.record(v.string(), v.record(v.string(), v.object({ terminal: v.string(), entry: v.number(), clamped: v.boolean() }))),
+  boxes: v.record(v.string(), v.record(v.string(), seat)),
   // Set once the supply is opened and given a board; until then its cables come connected.
   board: v.optional(vBoard),
   // Walls drawn in the build view. Independent of `layout.rooms`, which the old planner still uses.

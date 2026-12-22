@@ -20,10 +20,11 @@ type Props = {
   onElevation: () => void
   onDelete: () => void
   onCuts: () => void
+  onCable: () => void
   onClose: () => void
 }
 
-export function WallInspector({ wall, walls, onChange, onElevation, onDelete, onCuts, onClose }: Props) {
+export function WallInspector({ wall, walls, onChange, onElevation, onDelete, onCuts, onCable, onClose }: Props) {
   const [fixed, setFixed] = useState<Anchor>('start')
   const length = distance(wall.a, wall.b)
   const radians = angle(wall.a, wall.b)
@@ -78,6 +79,7 @@ export function WallInspector({ wall, walls, onChange, onElevation, onDelete, on
           </TabsList>
         </Tabs>
       </div>
+      {!!wall.channels?.length && <Button variant="outline" className="text-xs" onClick={onCable}>Cable</Button>}
       {changed && !next && <p role="alert" className="text-warning">{invalid
         ? `${invalid.label} must be between ${invalid.min} and ${invalid.max} ${invalid.unit}.`
         : 'This would collapse a joined wall.'}</p>}

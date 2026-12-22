@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { emptyPlan } from '../convex/schema'
 import { asPlan, floorsOf, toSaved, type Layout, type Plan } from '../src/plan/model'
 import { metres } from '../src/plan/routes'
+import { boxAt, continuity, runLength, wireBox } from '../src/sim/cables'
 import { joinWalls } from '../src/sim/joins'
 import { detectRooms } from '../src/sim/rooms'
 import { resizeWall } from '../src/sim/model'
@@ -133,7 +134,12 @@ test('splitting a wall preserves cuts, devices and openings at their original po
   const socket = { id: 'outlet', label: 'O1', kind: 'outlet', face: -1, offset: 3.5, height: 0.3 } as const
   const box = { id: 'box', label: 'J1', kind: 'junction', face: -1, offset: 2.5, height: 2.2,
     recess: { diameter: 0.068, depth: 0.05 } } as const
-  const channel = { id: 'cut', from: 'box', to: 'outlet', via: [{ x: 2.5, y: 0.3 }], width: 0.025, depth: 0.02 }
+  const cable = {
+    section: 2.5 as const,
+    from: { tail: 0.2, stripped: true, seats: { L: { terminal: 'A', entry: 0, clamped: true } } },
+    to: { tail: 0.35, stripped: true, seats: { L: { terminal: 'L', entry: 1, clamped: true } } },
+  }
+  const channel = { id: 'cut', from: 'box', to: 'outlet', via: [{ x: 2.5, y: 0.3 }], width: 0.025, depth: 0.02, cable }
   const original = { ...shell[0], openings: [door, window], mounts: [socket, box], channels: [channel] }
   const crossing = (x: number) => ({ id: 'divider', a: { x, y: 0 }, b: { x, y: 3 }, thickness: 0.12 })
   const walls = joinWalls([original, crossing(2)], [original])
@@ -143,6 +149,11 @@ test('splitting a wall preserves cuts, devices and openings at their original po
   expect(ground.walls?.flatMap(w => w.openings ?? [])).toEqual([door, { ...window, offset: 1 }])
   expect(ground.walls?.flatMap(w => w.mounts ?? [])).toEqual([{ ...socket, offset: 1.5 }, { ...box, offset: 0.5 }])
   expect(ground.walls?.flatMap(w => w.channels ?? [])).toEqual([{ ...channel, via: [{ x: 0.5, y: 0.3 }] }])
+  const host = ground.walls?.find(w => w.channels?.length)
+  const run = host?.channels?.[0]
+  if (!host || !run?.cable) throw new Error('Missing installed cable')
+  expect(runLength(host, run, run.cable)).toBeCloseTo(3.45)
+  expect(continuity(host, run).filter(c => c.closed).map(c => c.core)).toEqual(['L'])
   expect(joinWalls([original, crossing(2.75)], [original])).toBeNull()
   const acrossWindow = { ...channel, via: [{ x: 2.5, y: 1.2 }, { x: 3.5, y: 1.2 }] }
   expect(joinWalls([{ ...original, channels: [acrossWindow] }], [original])).toBeNull()
@@ -151,4 +162,30 @@ test('splitting a wall preserves cuts, devices and openings at their original po
   expect(joinWalls([original, crossing(3.2)], [original])).toBeNull()
   expect(joinWalls([{ ...original, height: 2 }], [original])).toBeNull()
   expect(joinWalls([{ ...original, openings: [door, { ...window, offset: 1 }] }], [original])).toBeNull()
+})
+
+test('rewiring a shared box updates both cable ends on that clamp and exposes a remote bridge', () => {
+  const seat = (terminal: string, entry: number) => ({ terminal, entry, clamped: true })
+  const cable = (entry: number) => ({
+    section: 1.5 as const,
+    from: { tail: 0.2, stripped: true, seats: { L: seat('A', entry), N: seat('B', entry) } },
+    to: { tail: 0.2, stripped: true, seats: { L: seat('L', 0), N: seat('N', 0) } },
+  })
+  const a = { id: 'a', from: 'box', to: 'first', width: 0.025, depth: 0.02, via: [], cable: cable(0) }
+  const b = { ...a, id: 'b', to: 'second', cable: cable(1) }
+  const original = { ...shell[0], channels: [a, b] }
+  const crossed = wireBox(original, 'second', { 'b:L': seat('L', 0), 'b:N': seat('L', 1) })
+  expect(continuity(crossed, a).find(c => c.core === 'L')?.bridge).toBe('N')
+  const wiring = boxAt(crossed, 'box').connections
+  const opened = wireBox(crossed, 'box', {
+    ...wiring, 'a:L': { ...seat('A', 0), clamped: false }, 'b:L': { ...seat('A', 1), clamped: false },
+  })
+  for (const run of opened.channels ?? []) {
+    const result = continuity(opened, run)
+    expect(result.find(c => c.core === 'L')?.closed).toBe(false)
+    expect(result.find(c => c.core === 'N')?.closed).toBe(true)
+  }
+  const disconnected = wireBox(opened, 'box', { ...boxAt(opened, 'box').connections, 'b:L': undefined })
+  expect(boxAt(disconnected, 'box').connections['b:L']).toBeUndefined()
+  expect(boxAt(disconnected, 'box').connections['a:L']).toEqual({ ...seat('A', 0), clamped: false })
 })

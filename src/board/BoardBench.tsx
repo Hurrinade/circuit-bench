@@ -45,12 +45,13 @@ type BoardBenchProps = {
 export function BoardBench({ title, actions, board, cables, onChange, onReset, editableRail = false, onRemoveCable, tools, locked = null, isOn, onToggle, onTest, status, steps, notice, notify }: BoardBenchProps) {
   const [tool, setTool] = useState<Tool>({ kind: 'jumper', core: gridCores[board.phases][0] })
   const [selected, setSelected] = useState<Selection | null>(null)
-  const [panel, setPanel] = useState('wiring')
+  const [panel, setPanel] = useState(locked ? 'front' : 'wiring')
   const [stepsOpen, setStepsOpen] = useState(true)
   const [partsOpen, setPartsOpen] = useState(true)
   const removable = selected && removal(selected)
 
   function edit(result: Board | string) {
+    if (locked) return notify(locked)
     if (typeof result === 'string') notify(result)
     else onChange(result)
   }
@@ -90,7 +91,7 @@ export function BoardBench({ title, actions, board, cables, onChange, onReset, e
       title={title}
       actions={<>
         {actions}
-        <Button variant="ghost" onClick={() => {
+        <Button variant="ghost" disabled={!!locked} onClick={() => {
           setSelected(null)
           onReset()
         }}><RotateCcw className="size-4" aria-hidden="true" /> Reset</Button>
@@ -103,7 +104,7 @@ export function BoardBench({ title, actions, board, cables, onChange, onReset, e
         </TabsList>
       </Tabs>
 
-      <div className="grid min-h-0 flex-1 gap-2 lg:grid-cols-[22rem_1fr]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-2 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <aside aria-label="Front" className={cn('min-h-0 flex-col gap-2 overflow-y-auto lg:flex', panel === 'front' ? 'flex' : 'hidden')}>
           <section aria-labelledby="board-front" className="grid gap-4 rounded-lg bg-viewport p-3.5">
             <h2 id="board-front" className="text-xs font-medium">Front</h2>
@@ -166,7 +167,7 @@ export function BoardBench({ title, actions, board, cables, onChange, onReset, e
               onSelect={setSelected}
               onEdit={edit}
               locked={locked}
-              editableRail={editableRail}
+              editableRail={editableRail && !locked}
               editableCables={onRemoveCable !== undefined}
               isOn={isOn}
             />

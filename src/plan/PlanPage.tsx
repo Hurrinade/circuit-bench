@@ -13,7 +13,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import { Page } from '@/shell/Page'
-import { BuildView } from '../sim/BuildView'
+import { BuildFloor } from '../sim/BuildFloor'
 import { hasBox } from './box'
 import { BoxBench } from './BoxBench'
 import { forCables, newBoard, starterTypes } from '../board/model'
@@ -212,13 +212,7 @@ function FloorEditor({ place, history, mode, onMode }: FloorEditorProps) {
   )
 
   if (mode === 'build') {
-    return (
-      <Page title={title} actions={<div className="flex items-center gap-x-1">{modeTabs}{edits}</div>}>
-        <section aria-label="Build" className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-viewport">
-          <BuildView walls={plan.walls ?? []} onChange={walls => save({ ...plan, walls })} />
-        </section>
-      </Page>
-    )
+    return <BuildFloor plan={plan} save={save} title={title} actions={<div className="flex items-center gap-x-1">{modeTabs}{edits}</div>} />
   }
 
   const open = layout.devices.find((device) => device.id === openId)

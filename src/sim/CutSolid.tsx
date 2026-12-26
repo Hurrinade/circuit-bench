@@ -1,7 +1,7 @@
 import clip, { type Paths } from 'clipper-lib'
 import { useMemo } from 'react'
 import { Color, ShapeUtils, Vector2 } from 'three'
-import { channelPath, span } from './cuts'
+import { channelPath, span, type Stroke } from './cuts'
 import { distance, wallHeight, type Wall } from './model'
 import { sill } from './openings'
 
@@ -26,7 +26,7 @@ function difference(solid: Paths, holes: Paths) {
 
 /** Tessellate exposed surfaces only. Each change in cut depth exposes a ledge,
  * with deeper cuts subtracted so a groove can open into a round recess. */
-function surfaces(wall: Wall, start: number, length: number, color: string) {
+function surfaces(wall: Wall, start: number, length: number, color: string, strokes?: Stroke[]) {
   const plaster = new Color(color)
   const bed = new Color('#73655a')
   const edge = new Color('#504740')
@@ -90,6 +90,11 @@ function surfaces(wall: Wall, start: number, length: number, color: string) {
         cuts.push({ depth: c.depth, path: rect(left, bottom, right, top) })
       }
     }
+    for (const stroke of strokes ?? []) {
+      if (stroke.face !== face || stroke.wallId !== wall.id) continue
+      const { left, bottom, right, top } = span(stroke.a, stroke.b, stroke.route.width / 2)
+      cuts.push({ depth: stroke.route.depth, path: rect(left, bottom, right, top) })
+    }
     let paths = cuts.map(c => c.path)
     let z = face * half
     cap([outside], [...holes, ...paths], z, face, plaster)
@@ -105,10 +110,10 @@ function surfaces(wall: Wall, start: number, length: number, color: string) {
   return { positions, colors }
 }
 
-export function CutSolid({ wall, start = 0, length = distance(wall.a, wall.b), color = '#e7e4dc' }: {
-  wall: Wall; start?: number; length?: number; color?: string
+export function CutSolid({ wall, strokes, start = 0, length = distance(wall.a, wall.b), color = '#e7e4dc' }: {
+  wall: Wall; strokes?: Stroke[]; start?: number; length?: number; color?: string
 }) {
-  const { positions, colors } = useMemo(() => surfaces(wall, start, length, color), [wall, start, length, color])
+  const { positions, colors } = useMemo(() => surfaces(wall, start, length, color, strokes), [wall, start, length, color, strokes])
   return <mesh>
     <bufferGeometry key={positions.length} onUpdate={g => g.computeVertexNormals()}>
       <float32BufferAttribute attach="attributes-position" args={[positions, 3]} />

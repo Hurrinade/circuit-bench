@@ -50,6 +50,15 @@ Circuit Bench opens a place in Build mode. Plan switches to the device and cable
 - **Check continuity** shows the two terminal names per core. An open path has at least one loose or unlocked end. **Joins** flags a connection to another core through shared terminals. This passive check does not verify terminal assignments or simulate power.
 - To remove an installed cable, unlock and disconnect its wires at both ends, then use **Prepare → Remove cable**. Undo and redo include installation, stripping, wiring and removal. Build cables are separate from Plan’s materials and circuits.
 
+### Floor wiring and power
+
+- Choose **Select** after drawing walls. Use **Board** to place DB1 on a wall and pick a one- or three-phase supply. **Lamp** places a ceiling light inside a closed room. Each Build floor has its own board and wiring.
+- In **Route**, choose a device, tap the inside corners in order and choose a destination. Wall runs change height at the last corner, or at the start on a straight run. **Ceiling** routes rise and drop at the endpoints. Lamps use the ceiling automatically. Tap intermediate points to go around partitions.
+- Review the sections and total, then **Cut channel**. Floor routes use 25 × 20 mm grooves and a 2.6 m ceiling. Choose cable size and tails, hold to pull, then **Cut from reel**. Open each end to strip and wire it. The board only shows stripped incoming ends.
+- The floor **Cable** menu includes installed wall cables. The wall and floor tools share box terminals and clamps. Remove connected runs before moving DB1 or deleting a fixture.
+- Turn **Power** on to test in 3D. Tap switches, check sockets and open DB1 to operate its modules. Editing is locked until Power is off. A tripped module stays off until reset. **Trace** highlights the output path and lists the connections. Switch Power off to open a traced cable end directly.
+- Power, trips and switch positions are temporary. Board hardware, routes, cables and wiring save with the floor. This is a simplified simulation for practice.
+
 ## Plan
 
 - **Places** holds multiple properties, even when signed out. The floor menu adds, renames and removes independent plans with their own boards. Old single-floor plans open as Ground floor.

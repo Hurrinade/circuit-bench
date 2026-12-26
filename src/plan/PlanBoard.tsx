@@ -8,6 +8,9 @@ import { boardProgress, clearWiring, forCables, type Board, type BoardCable, typ
 import { cablesOf, otherEnd, type Device, type Layout } from './model'
 
 type PlanBoardProps = {
+  fed?: string[]
+  status?: ReactNode
+  backLabel?: string
   supply: Device
   layout: Layout
   board: Board
@@ -30,7 +33,7 @@ export function supplyCables(layout: Layout, supply: Device): BoardCable[] {
 }
 
 /** The flat's main board: wire it with the power off, switch and test its modules with it on. Render with a `key`. */
-export function PlanBoard({ supply, layout, board: saved, power, powerSwitch, on, onPositions, onChange, onBack, notice, notify }: PlanBoardProps) {
+export function PlanBoard({ fed, status, backLabel = 'Plan', supply, layout, board: saved, power, powerSwitch, on, onPositions, onChange, onBack, notice, notify }: PlanBoardProps) {
   const cables = supplyCables(layout, supply)
   // Older plans may still have seats for deleted cables.
   const board = forCables(saved, cables)
@@ -40,6 +43,7 @@ export function PlanBoard({ supply, layout, board: saved, power, powerSwitch, on
   function test(rcd: RailModule) {
     if (!power) notify('Turn the power on to test the RCD.')
     else if (!isOn(rcd)) notify(`Switch ${rcd.label} on first.`)
+    else if (fed && !fed.includes(rcd.id)) notify(rcd.label + ' has no power at its input.')
     else {
       onPositions({ ...on, [rcd.id]: false })
       notify(`${rcd.label} tripped on test, as it should. Switch it back on.`, 'success')
@@ -50,7 +54,7 @@ export function PlanBoard({ supply, layout, board: saved, power, powerSwitch, on
     <BoardBench
       title={<>
         <button type="button" className="flex items-center gap-1 font-normal text-muted hover:text-foreground" onClick={onBack}>
-          <ChevronLeft className="size-4.5" aria-hidden="true" />Plan
+          <ChevronLeft className="size-4.5" aria-hidden="true" />{backLabel}
         </button>
         <span aria-hidden="true" className="font-normal text-muted">/</span>
         <span className="truncate">Main board</span>
@@ -69,7 +73,7 @@ export function PlanBoard({ supply, layout, board: saved, power, powerSwitch, on
       isOn={isOn}
       onToggle={(module) => onPositions({ ...on, [module.id]: !isOn(module) })}
       onTest={test}
-      status={<p className="text-sm text-muted">{power ? 'Grid live. Breakers and RCDs trip on faults; switch them back on here.' : 'Power off. Wire the board, then turn the power on to test.'}</p>}
+      status={status ?? <p className="text-sm text-muted">{power ? 'Grid live. Breakers and RCDs trip on faults; switch them back on here.' : 'Power off. Wire the board, then turn the power on to test.'}</p>}
       notice={notice}
       notify={notify}
     />

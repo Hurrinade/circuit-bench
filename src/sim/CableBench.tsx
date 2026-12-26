@@ -1,40 +1,41 @@
 import { ArrowLeft, ChevronDown, Scissors, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { use, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import { BoxWorkspace } from '../plan/BoxBench'
-import { cores, wireId } from '../plan/box'
+import { cores, hasBox, wireId } from '../plan/box'
 import { kindName } from '../plan/model'
-import { boxAt, continuity, ends, runLength, wireBox, withCable, type Cable, type End } from './cables'
+import { boxAt, continuity, ends, endSeat, terminalLabel, wireBox, withCable, type Cable, type End } from './cables'
 import type { Channel } from './cuts'
-import { decimal, formatLength, type Wall } from './model'
+import { WiringContext } from './WiringContext'
+import { decimal, formatLength } from './model'
 
 type Props = {
-  wall: Wall
+  length: number
   channel: Channel
   cable: Cable
   initial: End
-  onSave: (wall: Wall) => void
   onBack: () => void
 }
 
 const pages = ['Prepare', 'Wire', 'Check'] as const
 
-export function CableBench({ wall, channel, cable, initial, onSave, onBack }: Props) {
+export function CableBench({ length, channel, cable, initial, onBack }: Props) {
+  const { wiring: network, save: onSave, openBoard } = use(WiringContext)!
   const [end, setEnd] = useState(initial)
   const [page, setPage] = useState<typeof pages[number]>(cable[initial].stripped ? 'Wire' : 'Prepare')
-  const label = (side: End) => wall.mounts?.find(m => m.id === channel[side])?.label
+  const label = (side: End) => network.devices.find(m => m.id === channel[side])?.label
   const side = cable[end]
-  const { device, connections, layout } = boxAt(wall, channel[end])
+  const { device, connections, layout } = boxAt(network, channel[end])
   if (!device) return null
-  const locked = cores.filter(({ core }) => side.seats[core]?.clamped).length
-  const seated = ends.some(key => Object.keys(cable[key].seats).length)
+  const locked = cores.filter(({ core }) => endSeat(network, channel, end, core)?.clamped).length
+  const seated = ends.some(key => cores.some(({ core }) => endSeat(network, channel, key, core)))
   const testing = page === 'Check'
   const preparing = page === 'Prepare' || !side.stripped
   function strip() {
-    onSave(withCable(wall, channel, { ...cable, [end]: { ...side, stripped: true } }))
+    onSave(withCable(network, channel, { ...cable, [end]: { ...side, stripped: true } }))
     setPage('Wire')
   }
 
@@ -66,14 +67,14 @@ export function CableBench({ wall, channel, cable, initial, onSave, onBack }: Pr
         <span className="text-muted">Core</span>
         {ends.map(key => <span className="truncate" key={key}>{label(key)}</span>)}
         <span className="text-right text-muted">Path</span>
-        {continuity(wall, channel).map(({ core, name, bridge, closed }) =>
+        {continuity(network, channel).map(({ core, name, bridge, closed }) =>
           <div key={core} className="contents">
             <span title={name}>{core}</span>
             {ends.map(key => {
-              const seat = cable[key].seats[core]
+              const seat = endSeat(network, channel, key, core)
               return <Button key={key} variant="ghost" className="justify-start px-0 text-xs text-accent"
                 onClick={() => { setEnd(key); setPage('Wire') }}>
-                {!cable[key].stripped ? 'Strip' : !seat ? 'Loose' : seat.terminal + (seat.clamped ? '' : ' open')}
+                {!cable[key].stripped ? 'Strip' : !seat ? 'Loose' : terminalLabel(network, seat.terminal) + (seat.clamped ? '' : ' open')}
               </Button>
             })}
             <span className={cn('text-right', !bridge && closed ? 'text-success' : 'text-warning')}>
@@ -106,16 +107,20 @@ export function CableBench({ wall, channel, cable, initial, onSave, onBack }: Pr
         {!side.stripped && <Scissors className="size-4" />}{side.stripped ? 'Wire ' : 'Strip jacket at '}{label(end)}
       </Button>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-1 border-t pt-2 text-muted">
-        <span>{formatLength(runLength(wall, channel, cable))} installed</span>
+        <span>{formatLength(length)} installed</span>
         <Button variant="ghost" className="px-1 text-xs text-warning" disabled={seated} onClick={() => {
-          onSave(withCable(wall, channel))
+          onSave(withCable(network, channel))
           onBack()
         }}><Trash2 className="size-4" />Remove cable</Button>
         {seated && <p className="basis-full">Disconnect both ends before removing the cable.</p>}
       </div>
+    </div> : !hasBox(device) ? <div className="m-auto grid gap-4 p-4">
+      <strong className="text-base">DB1 · Distribution board</strong>
+      <p>Connect the stripped cores in the main board.</p>
+      <Button onClick={openBoard}>Open board</Button>
     </div> : <div className="flex min-h-80 flex-1 flex-col @min-[40rem]:flex-row">
       <BoxWorkspace key={device.id} device={device} layout={layout} connections={connections}
-        onChange={next => onSave(wireBox(wall, device.id, next))}
+        onChange={next => onSave(wireBox(network, device.id, next))}
         controls={(lesson, wiring) => <aside className="shrink-0 border-t bg-surface p-2 @min-[40rem]:w-56 @min-[40rem]:self-stretch @min-[40rem]:border-t-0 @min-[40rem]:border-l">
           <p className="mb-1 px-1 text-muted">To {label(end === 'from' ? 'to' : 'from')} · Tap a wire or entry</p>
           {cores.map(({ core, name }) => {

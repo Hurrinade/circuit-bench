@@ -1,4 +1,4 @@
-import { boardNetwork, readOutlet, seatNode, settle, sideOf, type Link, type Load, type Supply } from '../board/circuit'
+import { boardNetwork, connect, isFed, readOutlet, seatNode, settle, sideOf, type Link, type Load, type Supply } from '../board/circuit'
 import type { Readout } from '../outlet/lesson'
 import { cores, wireId } from './box'
 import type { Device, Plan } from './model'
@@ -20,6 +20,7 @@ export type CircuitResult = {
   blown: string | null
   /** Board modules that tripped, with why. */
   tripped: { id: string; message: string }[]
+  fed?: string[]
   states: Partial<Record<string, DeviceState>>
 }
 
@@ -30,32 +31,12 @@ const node = (device: Device, terminal: string) => `${device.id}/${terminal}`
  * board modules are on until set.
  */
 export function runCircuit({ layout, boxes, board }: Plan, on: Partial<Record<string, boolean>>): CircuitResult {
-  const devices = new Map(layout.devices.map((device) => [device.id, device]))
   const supplyDevice = layout.devices.find((device) => device.kind === 'supply')
   if (!supplyDevice) return { blown: null, tripped: [], states: {} }
   const inside = board ? boardNetwork(board, (module) => on[module.id] ?? true) : null
   const links: Link[] = [...inside?.links ?? []]
 
-  /** The node a cable core lands on at one end, or null while it is loose or unclamped. */
-  function end(device: Device, wire: string) {
-    if (device.kind === 'supply') return board ? seatNode(board, wire) : node(device, wire.slice(wire.indexOf(':') + 1))
-    const connection = boxes[device.id]?.[wire]
-    return connection?.clamped ? node(device, connection.terminal) : null
-  }
-
-  for (const cable of layout.cables) {
-    const from = devices.get(cable.from)
-    const to = devices.get(cable.to)
-    if (!from || !to) continue
-    for (const { core } of cores) {
-      const a = end(from, wireId(cable.id, core))
-      const b = end(to, wireId(cable.id, core))
-      if (a && b) links.push([a, b])
-    }
-  }
-  for (const device of layout.devices) {
-    if (device.kind === 'switch') links.push([node(device, 'L'), node(device, on[device.id] ? '2' : '1')])
-  }
+  links.push(...fieldLinks({ layout, boxes, board }, on))
 
   const supply: Supply = inside?.supply ?? { lines: [node(supplyDevice, 'L')], neutral: node(supplyDevice, 'N'), earth: node(supplyDevice, 'PE') }
   // Lamps draw current; outlets count too, as if the plug-in tester were in them.
@@ -80,5 +61,55 @@ export function runCircuit({ layout, boxes, board }: Plan, on: Partial<Record<st
       states[device.id] = { kind: 'outlet', readout: readOutlet(net, supply, node(device, 'L'), node(device, 'N'), node(device, 'PE')) }
     }
   }
-  return { blown, tripped, states }
+  const fed = board?.modules.filter(m => isFed(net, supply, m)).map(m => m.id)
+  return { blown, tripped, states, fed }
+}
+
+function fieldLinks({ layout, boxes, board }: Plan, on: Partial<Record<string, boolean>>) {
+  const links: Link[] = []
+  const devices = new Map(layout.devices.map(device => [device.id, device]))
+  /** The node a cable core lands on at one end, or null while it is loose or unclamped. */
+  function end(device: Device, wire: string) {
+    if (device.kind === 'supply') return board ? seatNode(board, wire) : node(device, wire.slice(wire.indexOf(':') + 1))
+    const connection = boxes[device.id]?.[wire]
+    return connection?.clamped ? node(device, connection.terminal) : null
+  }
+
+  for (const cable of layout.cables) {
+    const from = devices.get(cable.from)
+    const to = devices.get(cable.to)
+    if (!from || !to) continue
+    for (const { core } of cores) {
+      const wire = wireId(cable.id, core)
+      const a = end(from, wire)
+      const b = end(to, wire)
+      if (a) links.push([a, wire])
+      if (b) links.push([b, wire])
+    }
+  }
+  for (const device of layout.devices) {
+    if (device.kind === 'switch') links.push([node(device, 'L'), node(device, on[device.id] ? '2' : '1')])
+  }
+
+  return links
+}
+
+/** Follow the output side even after a trip, without bridging back through the
+ * breaker to every other circuit on its input bus. */
+export function traceModule(plan: Plan, on: Partial<Record<string, boolean>>, id: string) {
+  const { board } = plan
+  if (!board) return []
+  const { links, gear } = boardNetwork(board, module => module.id === id || (on[module.id] ?? true))
+  const source = gear.find(g => g.id === id)
+  if (!source) return []
+  // Once outside the cabinet, stop at each returning terminal. A short onto
+  // neutral must not send the trace back through the shared N bar.
+  const inside = connect([...links, ...gear.flatMap(g => g === source ? [] : g.poles)])
+  const outside = connect(fieldLinks(plan, on))
+  const outputs = Object.keys(board.seats).filter(wire => {
+    const node = seatNode(board, wire)
+    return node && source.poles.some(([, output]) => inside.same(output, node))
+  })
+  return plan.layout.cables.filter(c => cores.some(({ core }) =>
+    outputs.some(output => outside.same(output, wireId(c.id, core)))))
 }

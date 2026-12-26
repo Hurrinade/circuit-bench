@@ -143,7 +143,8 @@ function DrillBit({ diameter, depth, fraction }: Bit) {
 }
 
 /** Render only during the press. Ref cleanup cancels the gesture on exit or undo. */
-export function HoldButton({ disabled, onProgress, onFinish }: {
+export function HoldButton({ disabled, onProgress, onFinish, label = 'Hold to drill' }: {
+  label?: string
   disabled: boolean; onProgress: (progress: number) => void; onFinish: () => void
 }) {
   const frame = useRef<number | null>(null)
@@ -181,5 +182,5 @@ export function HoldButton({ disabled, onProgress, onFinish }: {
       start()
     }} onLostPointerCapture={cancel} onPointerUp={cancel} onPointerCancel={cancel} onBlur={cancel}
     onKeyDown={e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) start() }}
-    onKeyUp={e => { if (e.key === ' ' || e.key === 'Enter') cancel() }}>Hold to drill</Button>
+    onKeyUp={e => { if (e.key === ' ' || e.key === 'Enter') cancel() }}>{label}</Button>
 }

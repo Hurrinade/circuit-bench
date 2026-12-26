@@ -45,7 +45,7 @@ const cableEnd = v.object({
 })
 
 // Endpoints refer to mounts on one face. Bends are metres along the wall and above the floor.
-const vChannel = v.object({
+const channel = {
   id: v.string(), from: v.string(), to: v.string(), via: v.array(v.object(point)),
   width: v.number(), depth: v.number(),
   // One three-core cable per channel. Section in mm², tails in metres.
@@ -53,6 +53,17 @@ const vChannel = v.object({
     section: v.union(v.literal(1.5), v.literal(2.5)),
     from: cableEnd, to: cableEnd,
   })),
+}
+const vChannel = v.object(channel)
+
+// Runs between surfaces use floor coordinates for bends. The endpoints supply the heights.
+export const vInstallation = v.object({
+  supply: v.optional(v.object({
+    id: v.string(), wallId: v.string(), offset: v.number(), face: v.union(v.literal(1), v.literal(-1)),
+    hardware: vBoard,
+  })),
+  lamps: v.array(v.object({ ...point, id: v.string(), label: v.string() })),
+  routes: v.array(v.object({ ...channel, ceiling: v.boolean() })),
 })
 
 /** A straight wall from `a` to `b` along its centre line, in metres. Matches `Wall` in src/sim/model.ts. */
@@ -80,6 +91,7 @@ const floor = {
   board: v.optional(vBoard),
   // Walls drawn in the build view. Independent of `layout.rooms`, which the old planner still uses.
   walls: v.optional(v.array(vWall)),
+  installation: v.optional(vInstallation),
 }
 
 // The original plan remains the first floor so existing places need no migration.

@@ -20,7 +20,7 @@ export function CableMeshes({ wall }: { wall: Wall }) {
   })
 }
 
-function Jacket({ points, radius }: { points: Point[]; radius: number }) {
+export function Jacket({ points, radius }: { points: Point[]; radius: number }) {
   return points.slice(1).map((b, i) => {
     const a = points[i]
     const length = distance(a, b)

@@ -4,7 +4,9 @@ import { Fragment, useRef, useState } from 'react'
 import { Raycaster, Vector3, type Group, type Object3D } from 'three'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { CableMeshes } from './CableMeshes'
+import { diameter } from './cables'
+import { CableMeshes, Jacket } from './CableMeshes'
+import type { Stroke } from './cuts'
 import { CutSolid } from './CutSolid'
 import { DeviceSymbol } from './DeviceEditor'
 import { fittings, type Mount } from './mounts'
@@ -13,6 +15,8 @@ import { sill, type Opening } from './openings'
 
 type Props = {
   wall: Wall
+  strokes?: Stroke[]
+  onDevice?: (id: string) => void
   walls: readonly Wall[]
   selected?: string
   plan: boolean
@@ -30,14 +34,14 @@ function visible(object: Object3D): boolean {
 
 /** In wall coordinates x starts at the first corner and y at the floor.
  * Keep the lintel and sill in 3D only, so the plan shows a clear opening. */
-export function WallMesh({ wall, walls, selected, plan, pixels, outward, onSelect }: Props) {
+export function WallMesh({ wall, strokes, onDevice, walls, selected, plan, pixels, outward, onSelect }: Props) {
   const box = wallBox(wall, walls)
   const [length, height, depth] = box.size
   const openings = wall.openings ?? []
   const active = openings.find(o => o.id === selected)
   const picked = selected === wall.id
   const devices = wall.mounts ?? []
-  const cut = !plan && (!!wall.channels?.length || devices.some(m => m.recess))
+  const cut = !plan && (strokes?.some(s => s.wallId === wall.id) || !!wall.channels?.length || devices.some(m => m.recess))
   const inspecting = devices.some(m => m.id === selected)
   const full = useRef<Group>(null)
   const low = useRef<Group>(null)
@@ -50,12 +54,12 @@ export function WallMesh({ wall, walls, selected, plan, pixels, outward, onSelec
     if (low.current) low.current.visible = front
   })
 
-  function select(id: string) {
-    return onSelect ? (event: ThreeEvent<MouseEvent>) => {
+  function select(id: string, pick = onSelect) {
+    return pick ? (event: ThreeEvent<MouseEvent>) => {
       // Three's raycaster also hits hidden groups in the cutaway.
       if (event.delta > 4 || !visible(event.object)) return
       event.stopPropagation()
-      onSelect(id)
+      pick(id)
     } : undefined
   }
 
@@ -81,13 +85,18 @@ export function WallMesh({ wall, walls, selected, plan, pixels, outward, onSelec
     <group ref={full}>
       {cut ? <group onClick={select(wall.id)}>
         <CableMeshes wall={wall} />
-        <CutSolid wall={wall} start={start} length={length} color={picked ? accent : plaster} />
+        {strokes?.map(({ wallId, a, b, face, route }, i) => {
+          if (wallId !== wall.id || !route.cable) return null
+          const radius = diameter[route.cable.section] / 2
+          return <group key={i} position-z={face * (depth / 2 - radius)}><Jacket points={[a, b]} radius={radius} /></group>
+        })}
+        <CutSolid wall={wall} strokes={strokes} start={start} length={length} color={picked ? accent : plaster} />
       </group> : sides(height, openings)}
       {devices.map((m, i) => {
         if (!plan) return <group key={m.id} position={[m.offset, m.height, m.face * depth / 2]}
-          rotation-y={m.face === 1 ? 0 : Math.PI} onClick={select(m.id)}>
+          rotation-y={m.face === 1 ? 0 : Math.PI} onClick={select(m.id, onDevice ?? onSelect)}>
           <Plate item={m} selected={selected === m.id} pixels={pixels ?? 50} />
-          {pixels && fittings[m.kind].size * pixels < 18 && <PlateLabel item={m} selected={selected === m.id} onSelect={onSelect} />}
+          {pixels && fittings[m.kind].size * pixels < 18 && <PlateLabel item={m} selected={selected === m.id} onSelect={onDevice ?? onSelect} />}
         </group>
         if (!pixels) return null
         // At plan scale, stacked devices share a position. Fan their symbols out from the face.
@@ -95,7 +104,7 @@ export function WallMesh({ wall, walls, selected, plan, pixels, outward, onSelec
         const z = m.face * (depth / 2 + (17 + row * 26) / pixels)
         const chosen = selected === m.id
         return <group key={m.id} position={[m.offset, height + 0.1, z]}>
-          <mesh onClick={select(m.id)}>
+          <mesh onClick={select(m.id, onDevice ?? onSelect)}>
             <boxGeometry args={[26 / pixels, 0.01, 26 / pixels]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} />
           </mesh>

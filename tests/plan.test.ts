@@ -6,7 +6,10 @@ import { boxAt, continuity, runLength, wireBox } from '../src/sim/cables'
 import { joinWalls } from '../src/sim/joins'
 import { detectRooms } from '../src/sim/rooms'
 import { resizeWall } from '../src/sim/model'
-import { runCircuit } from '../src/plan/circuit'
+import { newBoard, terminalId } from '../src/board/model'
+import { circuitPlan, installationWiring, saveWiring, type Installation } from '../src/sim/installation'
+import { installationError, measureRoute } from '../src/sim/routes'
+import { runCircuit, traceModule } from '../src/plan/circuit'
 
 const layout: Layout = {
   rooms: [],
@@ -173,19 +176,74 @@ test('rewiring a shared box updates both cable ends on that clamp and exposes a 
   })
   const a = { id: 'a', from: 'box', to: 'first', width: 0.025, depth: 0.02, via: [], cable: cable(0) }
   const b = { ...a, id: 'b', to: 'second', cable: cable(1) }
-  const original = { ...shell[0], channels: [a, b] }
+  const walls = [{ ...shell[0], channels: [a] }]
+  const installation = { lamps: [], routes: [{ ...b, ceiling: true }] }
+  const original = installationWiring(walls, installation)
   const crossed = wireBox(original, 'second', { 'b:L': seat('L', 0), 'b:N': seat('L', 1) })
   expect(continuity(crossed, a).find(c => c.core === 'L')?.bridge).toBe('N')
   const wiring = boxAt(crossed, 'box').connections
   const opened = wireBox(crossed, 'box', {
     ...wiring, 'a:L': { ...seat('A', 0), clamped: false }, 'b:L': { ...seat('A', 1), clamped: false },
   })
-  for (const run of opened.channels ?? []) {
-    const result = continuity(opened, run)
+  const saved = toSaved({ ...emptyPlan(), ...saveWiring(walls, installation, opened) })
+  const restored = installationWiring(saved.walls!, saved.installation!)
+  expect(restored.channels).toHaveLength(2)
+  for (const run of restored.channels) {
+    const result = continuity(restored, run)
     expect(result.find(c => c.core === 'L')?.closed).toBe(false)
     expect(result.find(c => c.core === 'N')?.closed).toBe(true)
   }
-  const disconnected = wireBox(opened, 'box', { ...boxAt(opened, 'box').connections, 'b:L': undefined })
+  const disconnected = wireBox(restored, 'box', { ...boxAt(restored, 'box').connections, 'b:L': undefined })
   expect(boxAt(disconnected, 'box').connections['b:L']).toBeUndefined()
   expect(boxAt(disconnected, 'box').connections['a:L']).toEqual({ ...seat('A', 0), clamped: false })
+})
+
+test('a saved socket short trips and traces only its breaker while the ceiling light still switches', () => {
+  const hardware = newBoard(1, ['b10', 'b16'])
+  const [lighting, sockets] = hardware.modules
+  const input = (id: string) => terminalId(id, 'top', 0)
+  const output = (id: string) => terminalId(id, 'bottom', 0)
+  hardware.combs = [{ id: 'bus', modules: [lighting.id, sockets.id] }]
+  const seats = {
+    'grid:L': input(lighting.id), 'grid:N': 'N.0', 'grid:PE': 'PE.0',
+    'feed:L': output(lighting.id), 'feed:N': 'N.1', 'feed:PE': 'PE.1',
+    'fault:L': output(sockets.id), 'fault:N': 'N.2', 'fault:PE': 'PE.2',
+  }
+  hardware.seats = Object.fromEntries(Object.entries(seats).map(([id, terminal]) => [id, { terminal, entry: 0 }]))
+  hardware.tight = [...Object.values(seats), input(sockets.id)]
+  const seat = (terminal: string, entry = 0) => ({ terminal, entry, clamped: true })
+  const tail = { stripped: true, tail: 0.2, seats: {} }
+  const route = { width: 0.025, depth: 0.02, via: [], ceiling: false }
+  const feed = { ...route, id: 'feed', from: 'db', to: 's', via: [{ x: 0.125, y: 0.125 }],
+    cable: { section: 1.5 as const, from: tail, to: { ...tail, seats: { L: seat('L'), N: seat('A'), PE: seat('B') } } } }
+  const light = { ...route, id: 'light', from: 's', to: 'lamp', ceiling: true, cable: { section: 1.5 as const,
+    from: { ...tail, seats: { L: seat('2'), N: seat('A', 1), PE: seat('B', 1) } },
+    to: { ...tail, seats: { L: seat('lamp-L'), N: seat('lamp-N'), PE: seat('lamp-PE') } } } }
+  const fault = { ...route, id: 'fault', from: 'db', to: 'o',
+    cable: { section: 2.5 as const, from: tail, to: { ...tail, seats: { L: seat('L'), N: seat('L', 1), PE: seat('PE') } } } }
+  const installation: Installation = {
+    supply: { id: 'db', wallId: 'west', face: 1, offset: 3, hardware },
+    lamps: [{ id: 'lamp', label: 'L1', x: 2, y: 2 }], routes: [feed, light, fault],
+  }
+  const walls = [
+    { ...shell[0], mounts: [{ id: 's', label: 'S1', kind: 'switch', offset: 2, height: 1.1, face: 1 }] },
+    shell[1], shell[2],
+    { ...shell[3], mounts: [{ id: 'o', label: 'O1', kind: 'outlet', offset: 1, height: 0.3, face: 1 }] },
+  ] satisfies NonNullable<Plan['walls']>
+  expect(installationError(walls, installation)).toBeUndefined()
+  const saved = toSaved(asPlan(floorsOf({ ...emptyPlan(), walls, installation })))
+  const wiring = installationWiring(saved.walls!, saved.installation!)
+  const path = measureRoute(feed, wiring.devices, walls, detectRooms(walls).rooms)
+  if (typeof path === 'string') throw new Error(path)
+  expect(path.length).toBeCloseTo(1.875 + 0.4 + 1.875)
+  const plan = circuitPlan(wiring)
+  const result = runCircuit(plan, { s: true })
+  expect(result.tripped.map(t => t.id)).toEqual([sockets.id])
+  expect(result.states.lamp).toEqual({ kind: 'lamp', lit: true, earthed: true })
+  expect(traceModule(plan, { s: true, [sockets.id]: false }, sockets.id).map(c => c.id)).toEqual(['fault'])
+  expect(runCircuit(plan, {}).states.lamp).toMatchObject({ lit: false })
+  const loose = wireBox(wiring, 's', { ...boxAt(wiring, 's').connections, 'light:L': undefined })
+  const changed = saveWiring(walls, installation, loose)
+  const edited = circuitPlan(installationWiring(changed.walls, changed.installation))
+  expect(runCircuit(edited, { s: true }).states.lamp).toMatchObject({ lit: false })
 })

@@ -33,7 +33,9 @@ function overlaps(a: Box, b: Box) {
   return a.left < b.right && a.right > b.left && a.bottom < b.top && a.top > b.bottom
 }
 
-export function cutError(wall: Wall, walls: readonly Wall[]) {
+export type Stroke = { wallId: string; face: Face; a: Point; b: Point; route: Channel }
+
+export function cutError(wall: Wall, walls: readonly Wall[], strokes: Stroke[] = []) {
   const devices = wall.mounts ?? []
   const cuts: { face: Face; depth: number; box: Box }[] = []
   for (const m of devices) {
@@ -67,6 +69,15 @@ export function cutError(wall: Wall, walls: readonly Wall[]) {
         cuts.push({ face, depth: cut.depth, box })
       }
     }
+  }
+  for (const { wallId, face, a, b, route } of strokes) {
+    if (wallId !== wall.id) continue
+    const box = span(a, b, route.width / 2)
+    if (wall.openings?.some(o => overlaps(box, { left: o.offset, right: o.offset + o.width, bottom: sill(o), top: sill(o) + o.height })))
+      return 'The channel crosses a door or window.'
+    if (devices.some(m => m.face === face && m.id !== route.from && m.id !== route.to &&
+      overlaps(box, span(centre(m), centre(m), fittings[m.kind].size / 2)))) return 'The channel crosses another device.'
+    cuts.push({ face, depth: route.depth, box })
   }
   for (const cut of cuts) {
     if (!(cut.depth >= 0.001 && cut.depth < wall.thickness)) return 'Depth must be at least 1 mm and less than wall thickness.'

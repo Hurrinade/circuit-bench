@@ -5,6 +5,10 @@ import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import { NoticeLine, useNotice } from '../bench/Notice'
+import { Fixtures } from './Fixtures'
+import { installationWiring, type Installation } from './installation'
+import { installationError, routeCuts } from './routes'
+import { PowerTools, type PowerTool } from './PowerTools'
 import { linked } from './cuts'
 import { DeviceEditor, deviceTools } from './DeviceEditor'
 import { fittings, mountError, newMount, snapMount, type Mount, type MountKind } from './mounts'
@@ -31,13 +35,15 @@ const views = ['2d', '3d'] as const satisfies readonly View[]
 const kinds = ['exterior', 'interior'] as const satisfies readonly WallKind[]
 
 type BuildViewProps = {
+  installation: Installation
+  onPower: (tool: PowerTool) => void
   walls: Wall[]
   /** Called once per placement, edit or removal, so each is one undo step. */
   onChange: (walls: Wall[]) => void
 }
 
 /** Draws a floor's walls and shows them in 2D or 3D. */
-export function BuildView({ walls: saved, onChange }: BuildViewProps) {
+export function BuildView({ walls: saved, installation, onPower, onChange }: BuildViewProps) {
   // Older plans can have unsplit crossings. Only persist them with an explicit edit.
   const walls = useMemo(() => joinWalls(saved) ?? saved, [saved])
   const { notice, notify, clearNotice } = useNotice()
@@ -78,6 +84,11 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
         : 'Walls cannot overlap along the same line.')
       return
     }
+    const problem = installationError(next, installation, walls)
+    if (problem) {
+      notify(problem)
+      return
+    }
     clearNotice()
     onChange(next)
     return next
@@ -111,7 +122,7 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
 
   function deleteMount(wall: Wall, item: Mount) {
     if (linked(wall, item)) return notify('Remove the connected channels in Cuts first.')
-    onChange(walls.map(w => w === wall ? { ...w, mounts: w.mounts?.filter(m => m.id !== item.id) } : w))
+    if (!commit(walls.map(w => w === wall ? { ...w, mounts: w.mounts?.filter(m => m.id !== item.id) } : w))) return
     setElevationId(undefined)
     choose('select')
   }
@@ -126,6 +137,7 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
   const preview = opening ? undefined : drag.preview?.next
   const floor = useMemo(() => detectRooms(preview ? joinWalls(preview, walls) ?? walls : walls), [walls, preview])
   const { rooms, ends, total } = floor
+  const strokes = useMemo(() => routeCuts(walls, installation, rooms), [walls, installation, rooms])
   const inspected = rooms.find(room => room === selected)
 
   function choose(next: Tool) {
@@ -149,7 +161,7 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
     if (host && opening) return deleteOpening(host, opening)
     if (!picked) return
     if (picked.channels?.some(c => c.cable)) return notify('Remove the installed cables before deleting this wall.')
-    onChange(walls.filter((wall) => wall !== picked))
+    if (!commit(walls.filter(wall => wall !== picked))) return
     setSelected(null)
   }
 
@@ -208,6 +220,7 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
               <Icon className="size-5 shrink-0" />{label}
             </Button>
           ))}
+          {tool !== 'wall' && <PowerTools choose={onPower} />}
           {view === '2d' && <span className="order-1 basis-full @min-[29rem]:hidden" />}
           {tool === 'wall' && (
             <Tabs value={kind} onValueChange={(value) => setKind(kinds.find((k) => k === value) ?? kind)} className="px-1 text-xs @max-[54rem]:order-3 @max-[54rem]:basis-1/2 @min-[22rem]:px-3 @min-[22rem]:text-sm">
@@ -243,7 +256,7 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
           <span className="hidden @min-[54rem]:inline">{view === '2d' ? 'Drag to pan · Scroll to zoom' : 'Drag to orbit · Right-drag to pan'}</span>
         </div>
         <div className="flex min-h-0 flex-1 flex-col @min-[42rem]:flex-row">
-          <Scene view={view} walls={walls} tool={tool} kind={kind} chain={chain} selected={selected}
+          <Scene strokes={strokes} view={view} walls={walls} tool={tool} kind={kind} chain={chain} selected={selected}
             onMount={(wall, along, face) => {
               if (!wall || !deviceTool) return notify('Tap the room side of a wall.')
               const item = newMount(deviceTool, walls, face, along, heights[deviceTool])
@@ -255,7 +268,10 @@ export function BuildView({ walls: saved, onChange }: BuildViewProps) {
               saveOpening(wall, newOpening(tool, wall, walls, center))
             }}
             floor={floor} drag={drag} cutaway={view === '3d' && cutaway} showAreas={showAreas} onPlace={place} onSelect={setSelected} onFinish={() => setChain(null)}
-            onLength={length => chain && setChain({ ...chain, length })} />
+            onLength={length => chain && setChain({ ...chain, length })}>
+            <Fixtures devices={installationWiring(walls, installation).devices} installation={installation} plan={view === '2d'}
+              onSelect={tool === 'select' ? id => onPower(id === installation.supply?.id ? 'board' : 'lamp') : undefined} />
+          </Scene>
           {picked && <WallInspector key={picked.id} onCable={() => showElevation(picked, 'cable')} onCuts={() => showElevation(picked, 'cuts')} wall={picked} walls={walls}
             onElevation={() => showElevation(picked)} onChange={commit} onDelete={remove} onClose={() => setSelected(null)} />}
           {host && opening && <OpeningEditor key={opening.id} initial={opening} elevation={false} wall={host} walls={walls}

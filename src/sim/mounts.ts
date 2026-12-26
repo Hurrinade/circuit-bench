@@ -67,24 +67,25 @@ export function snapMount(item: Mount, wall: Wall, walls: readonly Wall[], reach
   }
 }
 
+export function roomIndex(rooms: Room[], { x, y }: Point) {
+  return rooms.findIndex(room => {
+    let inside = false
+    for (const ring of room.polygon) {
+      for (let i = 1; i < ring.length; i++) {
+        const [a, b] = ring[i - 1]
+        const [c, d] = ring[i]
+        if ((b > y) !== (d > y) && x < (c - a) * (y - b) / (d - b) + a) inside = !inside
+      }
+    }
+    return inside
+  })
+}
+
 /** Room numbers can change after edits. Probe just outside each face for its current room. */
 export function wallFaces(wall: Wall, along: number, rooms: Room[]) {
   const direction = angle(wall.a, wall.b)
   const centre = offset(wall.a, along, direction)
-  function roomAt({ x, y }: Point) {
-    return rooms.findIndex(room => {
-      let inside = false
-      for (const ring of room.polygon) {
-        for (let i = 1; i < ring.length; i++) {
-          const [a, b] = ring[i - 1]
-          const [c, d] = ring[i]
-          if ((b > y) !== (d > y) && x < (c - a) * (y - b) / (d - b) + a) inside = !inside
-        }
-      }
-      return inside
-    })
-  }
-  const at = (sign: Face) => roomAt(offset(centre, sign * (wall.thickness / 2 + 0.001), direction + Math.PI / 2))
+  const at = (sign: Face) => roomIndex(rooms, offset(centre, sign * (wall.thickness / 2 + 0.001), direction + Math.PI / 2))
   const front = at(1)
   const back = at(-1)
   return {

@@ -2,6 +2,7 @@ import { Grid, Html, MapControls, OrbitControls, OrthographicCamera, Perspective
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useRef, useState, type ComponentRef } from 'react'
 import { Move, Scissors } from 'lucide-react'
+import type { Stroke } from './cuts'
 import { WallMesh } from './WallMesh'
 import { project } from './joins'
 import type { Face, MountKind } from './mounts'
@@ -27,6 +28,8 @@ const colors = { viewport: '#171b22', accent: '#a9dcff', cell: '#303641', sectio
 const tapSlop = 4
 
 type SceneProps = {
+  children?: React.ReactNode
+  strokes?: Stroke[]
   view: View
   walls: readonly Wall[]
   tool: Tool
@@ -50,7 +53,7 @@ type SceneProps = {
  * meshes, so drawing, picking and later drilling share one coordinate system in both views.
  * In 2D the selected wall takes priority over camera panning.
  */
-export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, cutaway, showAreas, onPlace, onSelect, onMount, onOpening, onFinish, onLength }: SceneProps) {
+export function Scene({ children, strokes, view, walls, tool, kind, chain, selected, floor, drag, cutaway, showAreas, onPlace, onSelect, onMount, onOpening, onFinish, onLength }: SceneProps) {
   const [scale, setPixels] = useState<number | null>(null)
   const pixels = scale ?? 50
   const grid = gridAt(pixels)
@@ -146,10 +149,11 @@ export function Scene({ view, walls, tool, kind, chain, selected, floor, drag, c
             </Html>
           ))}
           {shown.map(wall => (
-            <WallMesh pixels={scale} key={wall.id} wall={wall} walls={shown} plan={view === '2d'} selected={typeof selected === 'string' ? selected : undefined}
+            <WallMesh strokes={strokes} pixels={scale} key={wall.id} wall={wall} walls={shown} plan={view === '2d'} selected={typeof selected === 'string' ? selected : undefined}
               outward={cutaway ? floor.exterior.get(wall.id) : undefined}
               onSelect={tool === 'select' ? onSelect : undefined} />
           ))}
+          {scale !== null && children}
           {picked && <>
             {view === '2d' ? <WallHandles wall={picked} drag={drag} walls={shown} pixels={pixels} /> : <>
               <Length wall={picked} />
@@ -272,9 +276,9 @@ function Guides({ point, start, walls, pixels }: { point: Point; start?: Point; 
 }
 
 /** Frames the walls once per view. 2D pans and zooms over the plan; 3D orbits above the floor. */
-function Rig({ view, walls, onScale, cameraRef }: {
+export function Rig({ view, walls, onScale, cameraRef }: {
   view: View; walls: readonly Wall[]; onScale: (pixels: number) => void
-  cameraRef: ReturnType<typeof useWallDrag>['camera']
+  cameraRef?: ReturnType<typeof useWallDrag>['camera']
 }) {
   const viewport = useThree((state) => state.size)
   const [{ center, size, height }] = useState(() => ({

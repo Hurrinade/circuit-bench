@@ -15,6 +15,7 @@ export default defineConfig({
             { name: 'room-geometry', test: /\/(clipper-lib|polylabel|tinyqueue)\// },
             { name: 'three-core', test: /\/three\/build\/three\.core\.js$/ },
             { name: 'three-renderer', test: /\/three\/build\/three\.module\.js$/ },
+            { name: 'three-lines', test: /\/three-stdlib\/lines\// },
             { name: 'react-three', test: /\/@react-three\/(fiber|drei)\/|\/three-stdlib\/|\/three\/examples\/jsm\// },
           ],
         },

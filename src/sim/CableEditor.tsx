@@ -1,10 +1,11 @@
 import { ArrowLeft, ChevronDown } from 'lucide-react'
-import { useState } from 'react'
+import { use, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
+import { WiringContext } from './WiringContext'
 import { CableBench } from './CableBench'
 import { ends, installError, runLength, sections, withCable, type Cable, type End } from './cables'
 import { channelPath, centre, pathLength, type Channel } from './cuts'
@@ -29,6 +30,7 @@ type Props = {
 }
 
 export function CableEditor({ wall, initial, selected, face, faces, work, onFace, onWork, onSave, onClose, onCuts }: Props) {
+  const { wiring } = use(WiringContext)!
   const devices = (wall.mounts ?? []).filter(m => m.face === face)
   const channels = (wall.channels ?? []).filter(c => devices.some(m => m.id === c.from))
   const first = selected ?? channels.find(c => c.from === initial?.id || c.to === initial?.id) ?? channels[0]
@@ -56,7 +58,7 @@ export function CableEditor({ wall, initial, selected, face, faces, work, onFace
     from: { tail: parseDecimal(tails.from) / 100, stripped: false, seats: {} },
     to: { tail: parseDecimal(tails.to) / 100, stripped: false, seats: {} },
   }
-  const error = channel && !installed && installError(wall, channel, draft)
+  const error = channel && !installed && installError(wiring, channel, draft)
   const pulling = work && !!channel && !installed && !error
   const ready = !work || progress >= total
   const label = (id: string) => devices.find(m => m.id === id)?.label
@@ -82,8 +84,7 @@ export function CableEditor({ wall, initial, selected, face, faces, work, onFace
     },
   })
 
-  if (bench && installed) return <CableBench channel={channel} cable={installed} initial={bench} wall={wall}
-    onSave={onSave} onBack={() => setBench(null)} />
+  if (bench && installed) return <CableBench channel={channel} cable={installed} initial={bench} length={length} onBack={() => setBench(null)} />
 
   const hint = !channel ? 'Cut a channel between devices on this face first.'
     : installed ? 'Open either end to strip, wire or check the cable.'

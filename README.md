@@ -16,6 +16,14 @@ Circuit Bench opens a place in Build mode. Plan switches to the device and cable
 - **Cutaway** lowers the exterior walls facing the 3D camera to at most 30 cm as you orbit. The selected wall stays full height.
 - Walls save with each floor and share undo and redo with the planner. Build derives the floors and room numbers from the current walls. The older Plan editor still uses its own rooms, devices and cables.
 
+### Room scans
+
+- In **Build → Scan**, choose **Open file** for a RoomPlan JSON file. Signed-out imports stay in this browser.
+- To sync from [Room Scanner](ios/README.md), sign in and choose **Connect iPhone**. Scan the code with Camera and confirm the destination in Room Scanner. This uploads existing and future scans to your account. **Disconnect iPhone** stops new uploads and keeps saved scans.
+- Pick a scan to preview in 2D or 3D. Set all walls to 25 cm (blue) or 12 cm (white), or tap individual scanned walls to toggle. Check dimensions and missing doors or windows. RoomPlan measures inside surfaces and does not provide thickness.
+- **Add to floor** adds editable walls and openings beside existing walls in one undo step. Separate scans do not automatically share walls. Close the preview to discard it.
+- Pairing uses the HTTPS `VITE_CONVEX_SITE_URL` for the same deployment as `VITE_CONVEX_URL`. Keep the pairing code private.
+
 ### Doors and windows
 
 - In **2D**, choose **Door** or **Window** and tap a wall. Select an opening and drag it along the wall. The three numbers on the plan give the distance from the wall start, opening width and distance to the end, in centimetres.

@@ -19,6 +19,7 @@ type Props = {
   onDevice?: (id: string) => void
   walls: readonly Wall[]
   selected?: string
+  highlighted?: boolean
   plan: boolean
   pixels: number | null
   outward?: Point
@@ -34,12 +35,13 @@ function visible(object: Object3D): boolean {
 
 /** In wall coordinates x starts at the first corner and y at the floor.
  * Keep the lintel and sill in 3D only, so the plan shows a clear opening. */
-export function WallMesh({ wall, strokes, onDevice, walls, selected, plan, pixels, outward, onSelect }: Props) {
+export function WallMesh({ wall, strokes, onDevice, walls, selected, highlighted, plan, pixels, outward, onSelect }: Props) {
   const box = wallBox(wall, walls)
   const [length, height, depth] = box.size
   const openings = wall.openings ?? []
   const active = openings.find(o => o.id === selected)
   const picked = selected === wall.id
+  const color = picked || highlighted ? accent : plaster
   const devices = wall.mounts ?? []
   const cut = !plan && (strokes?.some(s => s.wallId === wall.id) || !!wall.channels?.length || devices.some(m => m.recess))
   const inspecting = devices.some(m => m.id === selected)
@@ -68,7 +70,7 @@ export function WallMesh({ wall, strokes, onDevice, walls, selected, plan, pixel
     if (width <= 1e-6 || top <= bottom) return null
     return <mesh position={[x + width / 2, (top + bottom) / 2, 0]} onClick={select(wall.id)}>
       <boxGeometry args={[width, top - bottom, depth]} />
-      <meshStandardMaterial color={picked ? accent : plaster} roughness={0.9} />
+      <meshStandardMaterial color={color} roughness={0.9} />
     </mesh>
   }
   function sides(top: number, cuts: Opening[]) {
@@ -90,7 +92,7 @@ export function WallMesh({ wall, strokes, onDevice, walls, selected, plan, pixel
           const radius = diameter[route.cable.section] / 2
           return <group key={i} position-z={face * (depth / 2 - radius)}><Jacket points={[a, b]} radius={radius} /></group>
         })}
-        <CutSolid wall={wall} strokes={strokes} start={start} length={length} color={picked ? accent : plaster} />
+        <CutSolid wall={wall} strokes={strokes} start={start} length={length} color={color} />
       </group> : sides(height, openings)}
       {devices.map((m, i) => {
         if (!plan) return <group key={m.id} position={[m.offset, m.height, m.face * depth / 2]}

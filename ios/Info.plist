@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Xcode generates the other keys from build settings. It has no build settings for these. -->
+<dict>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.rinade.circuit-bench-scanner</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>circuitbench-scanner</string></array>
+		</dict>
+	</array>
+</dict>
+</plist>

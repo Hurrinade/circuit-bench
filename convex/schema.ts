@@ -114,4 +114,14 @@ export default defineSchema({
   users: defineTable({}),
   // A user's flats; `updatedAt` moves on every save.
   plans: defineTable({ userId: v.id('users'), name: v.string(), updatedAt: v.number(), plan: vPlan }).index('by_user', ['userId']),
+  // Room scans waiting to be used in a place. `file` is the phone's RoomPlan JSON, unchanged.
+  // Use the room id or a file digest to deduplicate retries from the phone.
+  scans: defineTable({ userId: v.id('users'), room: v.string(), name: v.string(), file: v.id('_storage') })
+    .index('by_user', ['userId'])
+    .index('by_user_room', ['userId', 'room']),
+  // The one phone that may upload scans for a user. Only a hash of its key is kept.
+  // `connectedAt` is set when the phone first uses the key.
+  scanners: defineTable({ userId: v.id('users'), keyHash: v.string(), connectedAt: v.optional(v.number()) })
+    .index('by_user', ['userId'])
+    .index('by_key', ['keyHash']),
 })

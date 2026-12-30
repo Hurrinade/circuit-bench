@@ -1,4 +1,4 @@
-import { BrickWall, DoorOpen, PanelsTopLeft, MousePointer2, X, type LucideIcon } from 'lucide-react'
+import { BrickWall, DoorOpen, PanelsTopLeft, MousePointer2, ScanLine, X, type LucideIcon } from 'lucide-react'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -19,8 +19,10 @@ import { samePoint, thicknesses, type Point, type Wall, type WallKind } from './
 import { detectRooms, formatArea, type Room } from './rooms'
 import { useWallDrag } from './useWallDrag'
 import { Scene, type Chain, type Tool, type View } from './Scene'
+import { previewScan, type ScanDraft } from './scan'
 import { WallInspector } from './WallInspector'
 
+const ScanPanel = lazy(() => import('./ScanPanel'))
 const CutEditor = lazy(() => import('./CutEditor'))
 
 const tools = [
@@ -48,7 +50,10 @@ export function BuildView({ walls: saved, installation, onPower, onChange }: Bui
   const walls = useMemo(() => joinWalls(saved) ?? saved, [saved])
   const { notice, notify, clearNotice } = useNotice()
   const [view, setView] = useState<View>('2d')
-  const [tool, setTool] = useState<Tool>(walls.length ? 'select' : 'wall')
+  const [tool, setTool] = useState<Tool | 'scan'>(walls.length ? 'select' : 'wall')
+  const scanning = tool === 'scan'
+  const [draft, setDraft] = useState<ScanDraft>()
+  const scan = useMemo(() => draft && previewScan(draft, walls), [draft, walls])
   const [kind, setKind] = useState<WallKind>('exterior')
   const [drawing, setChain] = useState<(Chain & { wallCount: number }) | null>(null)
   // Undoing a segment removes the corner the next segment would start from.
@@ -135,12 +140,23 @@ export function BuildView({ walls: saved, installation, onPower, onChange }: Bui
 
   const drag = useWallDrag(walls, view === '2d' ? picked ?? host : undefined, commit, opening)
   const preview = opening ? undefined : drag.preview?.next
-  const floor = useMemo(() => detectRooms(preview ? joinWalls(preview, walls) ?? walls : walls), [walls, preview])
+  const floor = useMemo(() => detectRooms(scan?.walls ?? (preview ? joinWalls(preview, walls) ?? walls : walls)), [walls, preview, scan])
   const { rooms, ends, total } = floor
   const strokes = useMemo(() => routeCuts(walls, installation, rooms), [walls, installation, rooms])
   const inspected = rooms.find(room => room === selected)
 
-  function choose(next: Tool) {
+  function toggleThickness(selection: string | Room | null) {
+    if (!draft || !scan || typeof selection !== 'string') return
+    const wall = scan.walls.find(w => w.id === selection || w.openings?.some(o => o.id === selection))
+    const source = wall && scan.sources.get(wall.id)
+    if (!wall || !source) return
+    const overrides = new Map(draft.overrides)
+    overrides.set(source, wall.thickness === thicknesses.exterior ? thicknesses.interior : thicknesses.exterior)
+    setDraft({ ...draft, overrides })
+  }
+
+  function choose(next: Tool | 'scan') {
+    setDraft(undefined)
     clearNotice()
     setTool(next)
     setChain(null)
@@ -172,9 +188,10 @@ export function BuildView({ walls: saved, installation, onPower, onChange }: Bui
       {view === '2d' ? 'Areas' : 'Cutaway'}
     </label>
   )
-  const compact = view === '2d' && tool !== 'wall'
+  const compact = scanning || (view === '2d' && tool !== 'wall')
 
-  const hint = tool === 'wall'
+  const hint = scanning ? draft ? 'Tap a scanned wall to change its thickness.' : 'Choose a scan to preview on this floor.'
+    : tool === 'wall'
     ? chain
       ? <><span className="pointer-coarse:hidden">Tap a corner or type a length and press Enter.</span><span className="hidden pointer-coarse:inline">Tap a corner or enter length, then tap to aim.</span></>
       : 'Tap the grid or a wall to start.'
@@ -206,13 +223,13 @@ export function BuildView({ walls: saved, installation, onPower, onChange }: Bui
           onSave={item => saveOpening(elevation, item)} onDelete={item => deleteOpening(elevation, item)} />}
       </div>}
       <div aria-hidden={!!elevation} inert={!!elevation} className="relative flex h-full flex-col" onKeyDown={event => {
-        if (event.key === 'Escape') { setChain(null); setSelected(null); if (placing || deviceTool) choose('select') }
+        if (event.key === 'Escape') { setChain(null); setSelected(null); if (scanning || placing || deviceTool) choose('select') }
         if (event.target instanceof HTMLInputElement) return
         if (event.key === 'Delete' || event.key === 'Backspace') remove()
       }}>
         <NoticeLine notice={notice} className="absolute inset-x-1 top-24 z-20 [&_span]:rounded [&_span]:bg-background [&_span]:px-2 [&_span]:py-1" />
         <div role="toolbar" aria-label="Build tools" className="flex flex-wrap items-center gap-0.5 border-b border-border bg-surface p-1">
-          {tools.filter(t => view === '2d' || t.id === 'wall' || t.id === 'select').map(({ id, label, icon: Icon }) => (
+          {tools.filter(t => t.id === 'wall' || t.id === 'select' || (view === '2d' && (!scanning || !(t.id in fittings)))).map(({ id, label, icon: Icon }) => (
             <Button key={id} variant="ghost" aria-pressed={tool === id} onClick={() => choose(id)}
               aria-label={id === 'junction' ? 'Junction box' : label}
               className={cn('min-h-12 flex-col gap-0.5 px-0 text-[11px]',
@@ -220,8 +237,12 @@ export function BuildView({ walls: saved, installation, onPower, onChange }: Bui
               <Icon className="size-5 shrink-0" />{label}
             </Button>
           ))}
-          {tool !== 'wall' && <PowerTools choose={onPower} />}
-          {view === '2d' && <span className="order-1 basis-full @min-[29rem]:hidden" />}
+          <Button variant="ghost" aria-pressed={scanning} onClick={() => choose(scanning ? 'select' : 'scan')}
+            className="min-h-12 w-10 flex-col gap-0.5 px-0 text-[11px] aria-pressed:bg-accent/15 aria-pressed:text-accent @min-[22rem]:w-13">
+            <ScanLine className="size-5" />Scan
+          </Button>
+          {!scanning && tool !== 'wall' && <PowerTools choose={onPower} />}
+          {view === '2d' && !scanning && <span className="order-1 basis-full @min-[29rem]:hidden" />}
           {tool === 'wall' && (
             <Tabs value={kind} onValueChange={(value) => setKind(kinds.find((k) => k === value) ?? kind)} className="px-1 text-xs @max-[54rem]:order-3 @max-[54rem]:basis-1/2 @min-[22rem]:px-3 @min-[22rem]:text-sm">
               <TabsList>
@@ -256,7 +277,7 @@ export function BuildView({ walls: saved, installation, onPower, onChange }: Bui
           <span className="hidden @min-[54rem]:inline">{view === '2d' ? 'Drag to pan · Scroll to zoom' : 'Drag to orbit · Right-drag to pan'}</span>
         </div>
         <div className="flex min-h-0 flex-1 flex-col @min-[42rem]:flex-row">
-          <Scene strokes={strokes} view={view} walls={walls} tool={tool} kind={kind} chain={chain} selected={selected}
+          <Scene frame={draft?.id} highlighted={scan?.highlighted} strokes={strokes} view={view} walls={scan?.walls ?? walls} tool={scanning ? 'select' : tool} kind={kind} chain={chain} selected={selected}
             onMount={(wall, along, face) => {
               if (!wall || !deviceTool) return notify('Tap the room side of a wall.')
               const item = newMount(deviceTool, walls, face, along, heights[deviceTool])
@@ -267,11 +288,15 @@ export function BuildView({ walls: saved, installation, onPower, onChange }: Bui
               if (!wall || !placing) return notify('Choose a wall for the opening.')
               saveOpening(wall, newOpening(tool, wall, walls, center))
             }}
-            floor={floor} drag={drag} cutaway={view === '3d' && cutaway} showAreas={showAreas} onPlace={place} onSelect={setSelected} onFinish={() => setChain(null)}
+            floor={floor} drag={drag} cutaway={view === '3d' && cutaway} showAreas={showAreas} onPlace={place} onSelect={scanning ? toggleThickness : setSelected} onFinish={() => setChain(null)}
             onLength={length => chain && setChain({ ...chain, length })}>
             <Fixtures devices={installationWiring(walls, installation).devices} installation={installation} plan={view === '2d'}
               onSelect={tool === 'select' ? id => onPower(id === installation.supply?.id ? 'board' : 'lamp') : undefined} />
           </Scene>
+          {scanning && <Suspense fallback={<p className="p-3 text-xs">Loading scans…</p>}>
+            <ScanPanel draft={draft} skipped={scan?.skipped} onDraft={setDraft} onClose={() => choose('select')}
+              onAdd={() => { if (scan && commit(scan.walls)) choose('select') }} />
+          </Suspense>}
           {picked && <WallInspector key={picked.id} onCable={() => showElevation(picked, 'cable')} onCuts={() => showElevation(picked, 'cuts')} wall={picked} walls={walls}
             onElevation={() => showElevation(picked)} onChange={commit} onDelete={remove} onClose={() => setSelected(null)} />}
           {host && opening && <OpeningEditor key={opening.id} initial={opening} elevation={false} wall={host} walls={walls}

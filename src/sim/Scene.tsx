@@ -28,6 +28,8 @@ const colors = { viewport: '#171b22', accent: '#a9dcff', cell: '#303641', sectio
 const tapSlop = 4
 
 type SceneProps = {
+  frame?: string
+  highlighted?: ReadonlySet<string>
   children?: React.ReactNode
   strokes?: Stroke[]
   view: View
@@ -53,7 +55,7 @@ type SceneProps = {
  * meshes, so drawing, picking and later drilling share one coordinate system in both views.
  * In 2D the selected wall takes priority over camera panning.
  */
-export function Scene({ children, strokes, view, walls, tool, kind, chain, selected, floor, drag, cutaway, showAreas, onPlace, onSelect, onMount, onOpening, onFinish, onLength }: SceneProps) {
+export function Scene({ frame, highlighted, children, strokes, view, walls, tool, kind, chain, selected, floor, drag, cutaway, showAreas, onPlace, onSelect, onMount, onOpening, onFinish, onLength }: SceneProps) {
   const [scale, setPixels] = useState<number | null>(null)
   const pixels = scale ?? 50
   const grid = gridAt(pixels)
@@ -128,7 +130,7 @@ export function Scene({ children, strokes, view, walls, tool, kind, chain, selec
           <color attach="background" args={[colors.viewport]} />
           <hemisphereLight args={['#f4f7ff', '#2a2f37', 1.4]} />
           <directionalLight position={[6, 10, 4]} intensity={1.8} />
-          <Rig key={view} view={view} walls={walls} onScale={setPixels} cameraRef={drag.camera} />
+          <Rig key={view + (frame ?? '')} view={view} walls={walls} onScale={setPixels} cameraRef={drag.camera} />
           <Grid infiniteGrid cellSize={grid.step} sectionSize={grid.section} cellThickness={0.7} cellColor={colors.cell} sectionColor={colors.section} fadeDistance={300} position-y={view === '2d' ? 0.003 : -0.02} />
           {/* Invisible ground that turns pointer rays into plan points. */}
           <mesh rotation-x={-Math.PI / 2} onPointerMove={hover} onPointerOut={() => { if (!chain) setCursor(null) }} onClick={tap}>
@@ -149,7 +151,8 @@ export function Scene({ children, strokes, view, walls, tool, kind, chain, selec
             </Html>
           ))}
           {shown.map(wall => (
-            <WallMesh strokes={strokes} pixels={scale} key={wall.id} wall={wall} walls={shown} plan={view === '2d'} selected={typeof selected === 'string' ? selected : undefined}
+            <WallMesh strokes={strokes} pixels={scale} key={wall.id} wall={wall} walls={shown} plan={view === '2d'} highlighted={highlighted?.has(wall.id)}
+              selected={typeof selected === 'string' ? selected : undefined}
               outward={cutaway ? floor.exterior.get(wall.id) : undefined}
               onSelect={tool === 'select' ? onSelect : undefined} />
           ))}

@@ -59,6 +59,14 @@ Circuit Bench opens a place in Build mode. Plan switches to the device and cable
 - Turn **Power** on to test in 3D. Tap switches, check sockets and open DB1 to operate its modules. Editing is locked until Power is off. A tripped module stays off until reset. **Trace** highlights the output path and lists the connections. Switch Power off to open a traced cable end directly.
 - Power, trips and switch positions are temporary. Board hardware, routes, cables and wiring save with the floor. This is a simplified simulation for practice.
 
+### Multimeter
+
+- Open **Build → Test → Meter**. Tap a device in the room or choose it from **Device**. At DB1, choose a module or the N / PE bars.
+- Drag a probe onto a contact or tap its terminal button. The first placement selects the other probe. Pin either probe to hold it in place, then use **Room** to reach another device. **Lift probes** clears both.
+- **Switches** operates room switches and board modules while the probes stay in place. The meter follows the current wiring, including loose connections and trips.
+- With **Power on**, the simulator displays nominal AC voltage (0, 230 or 400 V). **Floating** means the model cannot determine the voltage difference. It does not calculate voltage drop or induced voltages.
+- With **Power off**, continuity checks for a direct conducting path through wiring and closed contacts. **Closed** triggers a short tone unless muted. **OL** means open. The model excludes paths through loads and does not measure resistance.
+
 ## Plan
 
 - **Places** holds multiple properties, even when signed out. The floor menu adds, renames and removes independent plans with their own boards. Old single-floor plans open as Ground floor.

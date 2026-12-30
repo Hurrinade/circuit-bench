@@ -42,7 +42,7 @@ const { terminals: switchTerminals } = switchLesson
 export const junctionPositions = { A: -1.85, B: 0, C: 1.85 }
 export const junctionTerminals = (Object.keys(junctionPositions) as (keyof typeof junctionPositions)[])
   .map(id => connector(id, junctionPositions[id], 0.55))
-const hardware = {
+export const hardware = {
   junction: {
     board: { label: 'Junction box', clamp: 'lever', entryRotation: [0, 0, 0], markings: 'light' },
     terminals: junctionTerminals,

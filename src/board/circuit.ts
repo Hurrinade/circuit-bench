@@ -123,13 +123,13 @@ export function readOutlet(net: Net, supply: Supply, l: string, n: string, pe: s
   return { text, ok: text === 'OK' }
 }
 
-const node = (terminal: string) => `board/${terminal}`
+export const boardNode = (terminal: string) => `board/${terminal}`
 export const gridNode = (core: Core) => `grid/${core}`
 
 /** The node a wire end touches: its terminal once the screw is tight, else nothing. */
 export function seatNode(board: Board, wire: string) {
   const seat = board.seats[wire]
-  return seat && board.tight.includes(seat.terminal) ? node(seat.terminal) : null
+  return seat && board.tight.includes(seat.terminal) ? boardNode(seat.terminal) : null
 }
 
 /**
@@ -148,17 +148,17 @@ export function boardNetwork(board: Board, isOn: (module: RailModule) => boolean
     if (a && b) links.push([a, b])
   }
   for (const comb of board.combs) {
-    const pins = comb.modules.map((id) => terminalId(id, 'top', 0)).filter((terminal) => board.tight.includes(terminal)).map(node)
+    const pins = comb.modules.map((id) => terminalId(id, 'top', 0)).filter((terminal) => board.tight.includes(terminal)).map(boardNode)
     for (const pin of pins.slice(1)) links.push([pins[0], pin])
   }
   for (const { id, part } of terminalsOf(board)) {
-    if (part.kind === 'bar') links.push([node(id), `board/${part.bar}-bar`])
+    if (part.kind === 'bar') links.push([boardNode(id), `board/${part.bar}-bar`])
   }
   const gear = board.modules.filter(isOn).map((module): Gear => ({
     id: module.id,
     label: module.label,
     kind: specOf(module).kind,
-    poles: specOf(module).top.map((_, pole) => [node(terminalId(module.id, 'top', pole)), node(terminalId(module.id, 'bottom', pole))]),
+    poles: specOf(module).top.map((_, pole) => [boardNode(terminalId(module.id, 'top', pole)), boardNode(terminalId(module.id, 'bottom', pole))]),
   }))
   const supply: Supply = { lines: cores.filter((core) => core !== 'N' && core !== 'PE').map(gridNode), neutral: gridNode('N'), earth: gridNode('PE') }
   return { links, gear, supply }
@@ -166,5 +166,5 @@ export function boardNetwork(board: Board, isOn: (module: RailModule) => boolean
 
 /** Whether a module has a live line on its inputs, so its test button can do something. */
 export function isFed(net: Net, supply: Supply, module: RailModule) {
-  return specOf(module).top.some((_, pole) => sideOf(net, supply, node(terminalId(module.id, 'top', pole))) === 'line')
+  return specOf(module).top.some((_, pole) => sideOf(net, supply, boardNode(terminalId(module.id, 'top', pole))) === 'line')
 }

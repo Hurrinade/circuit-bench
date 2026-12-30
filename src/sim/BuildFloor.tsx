@@ -113,7 +113,8 @@ export function BuildFloor({ plan, save, title, actions }: Props) {
     <section aria-label="Build" className="@container min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-viewport">
       <WiringContext value={{ wiring, save: next => save({ ...plan, ...saveWiring(walls, installation, next) }), openBoard: () => { choose('cable'); setInside(true) } }}>
         {tool ? <Suspense fallback={<p className="p-3 text-sm text-muted">Loading tools…</p>}>
-          <PowerEditor key={tool} tool={tool} choose={choose} walls={walls} installation={installation} wiring={wiring}
+          <PowerEditor meter={{ circuit, result, on, flip, fault: notice?.message ?? trips.map(t => t.message).join(' ') }}
+            key={tool} tool={tool} choose={choose} walls={walls} installation={installation} wiring={wiring}
             save={next => save({ ...plan, walls, installation: next })} power={power} states={states} readings={readings}
             fault={notice?.message} operate={operate} trace={module?.label} traced={traced} />
         </Suspense> : <BuildView walls={walls} installation={installation} onPower={choose} onChange={walls => save({ ...plan, walls })} />}

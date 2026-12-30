@@ -1,5 +1,5 @@
-import { ArrowLeft, ChevronDown, Undo2 } from 'lucide-react'
-import { useMemo, useState, type ReactNode } from 'react'
+import { ArrowLeft, ChevronDown, Gauge, Undo2 } from 'lucide-react'
+import { lazy, useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -22,7 +22,10 @@ import { bendAt, installationError, measureRoute } from './routes'
 import { RouteCable } from './RouteCable'
 import { nearestWall } from './snap'
 
+const Multimeter = lazy(() => import('./Multimeter'))
+
 type Props = {
+  meter: Pick<ComponentProps<typeof Multimeter>, 'circuit' | 'result' | 'on' | 'flip' | 'fault'>
   tool: PowerTool
   choose: (tool?: PowerTool) => void
   walls: Wall[]
@@ -38,10 +41,11 @@ type Props = {
   traced: { id: string }[]
 }
 
-export default function PowerEditor({ tool, choose, walls, installation, wiring, save, power, states, readings, fault, operate, trace, traced }: Props) {
+export default function PowerEditor({ meter, tool, choose, walls, installation, wiring, save, power, states, readings, fault, operate, trace, traced }: Props) {
   const { lamps, routes, supply } = installation
   const { devices, channels } = wiring
   const floor = useMemo(() => detectRooms(walls), [walls])
+  const [measuring, setMeasuring] = useState(false)
   const [picked, setPicked] = useState<string>()
   const [to, setTo] = useState<string>()
   const [via, setVia] = useState<Point[]>([])
@@ -49,6 +53,9 @@ export default function PowerEditor({ tool, choose, walls, installation, wiring,
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState<Omit<NonNullable<Installation['supply']>, 'hardware'>>()
   const [bench, setBench] = useState<{ id: string; end: End }>()
+  if (measuring) return <Multimeter {...meter} walls={walls} installation={installation} devices={devices}
+    power={power} onClose={() => setMeasuring(false)} />
+
   const device = (id?: string) => devices.find(d => d.id === id)
   const from = device(picked)
   const end = device(to)
@@ -146,6 +153,7 @@ export default function PowerEditor({ tool, choose, walls, installation, wiring,
         <Button variant="ghost" className="gap-1 px-2 text-xs" onClick={() => choose()}><ArrowLeft className="size-4" />Build</Button>
         <PowerTools tool={tool} choose={choose} />
       </>}
+      {test && <Button className="gap-1.5 px-2 text-xs" variant="outline" onClick={() => setMeasuring(true)}><Gauge className="size-4" />Meter</Button>}
       {board && test && <Button variant="outline" className="px-2 text-xs" onClick={() => operate(board)}>Open board</Button>}
     </div>
     <p role="status" className={cn('px-3 py-2 text-muted', (fault || message || error) && 'text-warning')}>{fault || message || error || hint}</p>

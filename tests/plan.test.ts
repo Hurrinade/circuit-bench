@@ -9,6 +9,7 @@ import { resizeWall } from '../src/sim/model'
 import { newBoard, terminalId } from '../src/board/model'
 import { circuitPlan, installationWiring, saveWiring, type Installation } from '../src/sim/installation'
 import { installationError, measureRoute } from '../src/sim/routes'
+import { acVolts, contactsFor, continuityNet } from '../src/sim/meter'
 import { runCircuit, traceModule } from '../src/plan/circuit'
 
 const layout: Layout = {
@@ -246,4 +247,15 @@ test('a saved socket short trips and traces only its breaker while the ceiling l
   const changed = saveWiring(walls, installation, loose)
   const edited = circuitPlan(installationWiring(changed.walls, changed.installation))
   expect(runCircuit(edited, { s: true }).states.lamp).toMatchObject({ lit: false })
+
+  // The trip isolates F2. Power-off continuity still follows the physical short.
+  const contacts = wiring.devices.flatMap(d => contactsFor(d, hardware))
+  const point = (label: string) => contacts.find(c => c.label === label)!.node
+  expect(acVolts(result.network!, point('F2 · 2 out'), point('DB1 · N'))).toBe(0)
+  expect(acVolts(result.network!, point('S1 · 2'), point('L1 · N'))).toBe(230)
+  expect(acVolts(runCircuit(edited, { s: true }).network!, point('L1 · L'), point('L1 · N'))).toBe('Floating')
+  expect(continuityNet(plan, {}).same(point('F2 · 2 out'), point('DB1 · N'))).toBe(true)
+  expect(continuityNet(plan, {}).same(point('O1 · L'), point('O1 · N'))).toBe(false)
+  expect(continuityNet(plan, {}).same(point('S1 · L'), point('L1 · L'))).toBe(false)
+  expect(continuityNet(plan, { s: true }).same(point('S1 · L'), point('L1 · L'))).toBe(true)
 })
